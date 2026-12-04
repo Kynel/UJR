@@ -92,7 +92,7 @@ function haptic() {
 
 /** Run a screen change a beat later so the press is seen before the screen moves. */
 const later = (fn: () => void) => () => {
-  setTimeout(fn, 190);
+  setTimeout(fn, 120);
 };
 
 async function api(path: string, method = "GET", body?: unknown) {
@@ -158,7 +158,7 @@ export default function App() {
       const el = (e.target as Element | null)?.closest?.("button,a");
       if (!el) return;
       el.classList.add("pressed");
-      setTimeout(() => el.classList.remove("pressed"), 300);
+      setTimeout(() => el.classList.remove("pressed"), 220);
     };
     document.addEventListener("pointerdown", onPress, true);
     return () => {

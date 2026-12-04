@@ -38,7 +38,7 @@ a {
 
 /* raised / pressed surfaces */
 .t {
-  transition: box-shadow 0.38s var(--spring), background-color 0.3s ease, color 0.3s ease;
+  transition: box-shadow 0.26s var(--spring), background-color 0.2s ease, color 0.2s ease;
 }
 .up {
   background: var(--bg);
