@@ -167,3 +167,25 @@ button.pressed > .knob.up {
   background: #e6e4df;
   box-shadow: inset 3px 3px 5px #b4b1aa, inset -3px -3px 5px #ffffff;
 }
+
+@keyframes fold-out {
+  from {
+    height: 64px;
+    margin-bottom: 14px;
+    opacity: 1;
+  }
+  40% {
+    opacity: 0;
+  }
+  to {
+    height: 0;
+    margin-bottom: 0;
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.leave {
+  overflow: hidden;
+  pointer-events: none;
+  animation: fold-out 0.32s cubic-bezier(0.4, 0, 0.3, 1) forwards;
+}

@@ -440,6 +440,23 @@ function Schedule({
     if (isCand(d)) cands.push(d);
   }
 
+  // rows that just dropped out of the list stay mounted while they fold away
+  const [rows, setRows] = useState<{ d: string; where: string; leaving: boolean }[]>([]);
+  const liveKey = cands.join(",");
+  const [seenKey, setSeenKey] = useState("");
+  if (liveKey !== seenKey) {
+    setSeenKey(liveKey);
+    const where = (d: string) => [...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ");
+    const gone = rows.filter((r) => !cands.includes(r.d)).map((r) => ({ ...r, leaving: true }));
+    setRows([...cands.map((d) => ({ d, where: where(d), leaving: false })), ...gone].sort((a, b) => a.d.localeCompare(b.d)));
+  }
+  const anyLeaving = rows.some((r) => r.leaving);
+  useEffect(() => {
+    if (!anyLeaving) return;
+    const t = setTimeout(() => setRows((r) => r.filter((x) => !x.leaving)), 320);
+    return () => clearTimeout(t);
+  }, [anyLeaving, seenKey]);
+
   const share = async (d: string) => {
     const r = ROOMS.find((x) => x.id === conf.get(d));
     const text = `[UJR 합주] ${fmt(d, true)} 19:00–21:00\n${r?.name ?? ""}`;
@@ -597,19 +614,26 @@ function Schedule({
             <Icon name="filter" size={18} />
           </button>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "2px 20px 24px" }}>
-          {cands.map((d) => (
-            <button key={d} type="button" onClick={later(() => openDay(d))} className="ups press t pop" style={{ height: 64, flexShrink: 0, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
+        <div style={{ display: "flex", flexDirection: "column", padding: "2px 20px 10px" }}>
+          {rows.map(({ d, where, leaving }) => (
+            <button
+              key={d}
+              type="button"
+              disabled={leaving}
+              onClick={later(() => openDay(d))}
+              className={`ups press t ${leaving ? "leave" : "pop"}`}
+              style={{ height: 64, flexShrink: 0, marginBottom: 14, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}
+            >
               <span style={{ display: "flex", flexDirection: "column", gap: 1, marginRight: "auto" }}>
                 <span style={{ fontSize: 16, fontWeight: 500 }}>{fmt(d, false)}</span>
-                <span style={{ fontSize: 13, color: "var(--meta)" }}>{[...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ")}</span>
+                <span style={{ fontSize: 13, color: "var(--meta)" }}>{where}</span>
               </span>
               <span style={{ color: "var(--faint)", display: "flex" }}>
                 <Icon name="fwd" size={18} sw={2} />
               </span>
             </button>
           ))}
-          {cands.length === 0 && <div style={{ padding: "6px 4px", fontSize: 14, color: "var(--meta)" }}>아직 없어요</div>}
+          {rows.length === 0 && <div className="fade" style={{ padding: "6px 4px", fontSize: 14, color: "var(--meta)" }}>아직 없어요</div>}
         </div>
       </div>
 
