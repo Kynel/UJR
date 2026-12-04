@@ -510,7 +510,7 @@ function Schedule({
             <button type="button" className="cardbtn" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
               <span style={{ fontSize: 12, color: "var(--meta)", display: "flex", alignItems: "center", gap: 9 }}>
                 다음 합주
-                <span style={{ padding: "3px 10px", borderRadius: 11, background: "#FFD866", boxShadow: "inset 2px 2px 4px #D2A93C, inset -2px -2px 4px #FFEFB5", color: "var(--ink)", fontWeight: 600 }}>
+                <span style={{ padding: "2px 8px", borderRadius: 6, background: "#FFE08A", color: "var(--ink)", fontWeight: 600 }}>
                   {dday === 0 ? "D-DAY" : `D-${dday}`}
                 </span>
               </span>
