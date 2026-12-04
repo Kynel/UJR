@@ -564,11 +564,39 @@ function Schedule({
     setSheet("day");
   };
 
+  // holding a day opens its sheet, whatever the day's state
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const endHold = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
+  const startHold = (d: string, e: React.PointerEvent) => {
+    endHold();
+    held.current = false;
+    hold.current = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(() => {
+        hold.current = null;
+        held.current = true;
+        swipe.current = null;
+        haptic();
+        openDay(d);
+      }, 420),
+    };
+  };
+  const moveHold = (e: React.PointerEvent) => {
+    const h = hold.current;
+    if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) endHold();
+  };
+
   /* day sheet values */
   const isConf = conf.has(day);
   const out = data.members.filter((m) => !avail.get(m.id)?.has(day)).map((m) => m.name);
   const dayRooms = openRooms(day, false);
-  const pick = dayRooms.find((r) => r.id === room) ?? dayRooms[0] ?? null;
+  // the leader may have booked a room already, so a full room can still be picked by them
+  const pick = (me.is_leader ? ROOMS : dayRooms).find((r) => r.id === room) ?? dayRooms[0] ?? null;
   const confRoom = ROOMS.find((r) => r.id === conf.get(day));
 
   const confirm = async () => {
@@ -670,7 +698,16 @@ function Schedule({
                   aria-label={`${month + 1}월 ${i + 1}일`}
                   aria-pressed={on}
                   disabled={!inR}
-                  onClick={() => (isC ? openDay(d) : toggle(d))}
+                  onPointerDown={(e) => startHold(d, e)}
+                  onPointerMove={moveHold}
+                  onPointerUp={endHold}
+                  onPointerCancel={endHold}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (held.current) held.current = false;
+                    else if (isC) openDay(d);
+                    else toggle(d);
+                  }}
                   style={{ height: 48, display: "flex", alignItems: "center", justifyContent: "center" }}
                 >
                   <span
@@ -730,7 +767,14 @@ function Schedule({
 
       {sheet !== "none" && (
         <>
-          <button type="button" aria-label="닫기" onClick={() => closeSheet()} className={`scrim ${closing ? "closing" : ""}`} style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
+          <button
+            type="button"
+            aria-label="닫기"
+            onClick={() => {
+              // lifting the finger after a hold lands here; that is not a tap to close
+              if (held.current) held.current = false;
+              else closeSheet();
+            }} className={`scrim ${closing ? "closing" : ""}`} style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
           <div
             ref={sheetEl}
             onTouchStart={onSheetStart}
@@ -753,17 +797,18 @@ function Schedule({
                   <div style={{ display: "flex", flexDirection: "column", paddingBottom: 4 }}>
                     {ROOMS.map((r) => {
                       const isOpen = open.has(`${r.id}|${day}`);
-                      const on = isOpen && pick?.id === r.id;
+                      const can = isOpen || me.is_leader;
+                      const on = can && pick?.id === r.id;
                       return (
                         <Btn
                           key={r.id}
                           type="button"
                           aria-pressed={on}
-                          disabled={!isOpen}
+                          disabled={!can}
                           onClick={() => setRoom(r.id)}
-                          style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", gap: 8, textAlign: "left", fontSize: 16, color: isOpen ? "var(--ink)" : "var(--faint)", fontWeight: on ? 600 : 400 }}
+                          style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", gap: 8, textAlign: "left", fontSize: 16, color: isOpen || on ? "var(--ink)" : "var(--faint)", fontWeight: on ? 600 : 400 }}
                         >
-                          <span className={isOpen ? `knob t ${on ? "sel" : "ups"}` : ""} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
+                          <span className={can ? `knob t ${on ? "sel" : "ups"}` : ""} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
                           <span style={{ marginRight: "auto", paddingLeft: 8 }}>{r.name}</span>
                           <span style={{ fontSize: 14 }}>{isOpen ? r.price : "마감"}</span>
                         </Btn>
