@@ -356,6 +356,7 @@ function Schedule({
   const [mi, setMi] = useState(0);
   const [sheet, setSheet] = useState<"none" | "day" | "filter">("none");
   const [closing, setClosing] = useState(false);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const closeSheet = (after?: () => void) => {
     setClosing(true);
     setTimeout(() => {
@@ -408,7 +409,10 @@ function Schedule({
       },
     );
     try {
-      await api("/api/availability", "POST", { memberId: me.id, day: d, on });
+      // send saves one after another so a quick on-off-on can't arrive out of order
+      const send = saving.current.then(() => api("/api/availability", "POST", { memberId: me.id, day: d, on }));
+      saving.current = send.catch(() => {});
+      await send;
     } catch (e) {
       say(e instanceof Error ? e.message : "저장하지 못했어요");
       reload();
