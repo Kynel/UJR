@@ -31,6 +31,7 @@ const ICON: Record<string, string> = {
   drum: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="9" rx="10" ry="5"/><path d="M7 13.4v7.9"/><path d="M12 14v8"/><path d="M17 13.4v7.9"/><path d="M2 9v8a10 5 0 0 0 20 0V9"/>',
   keys: '<path d="M10 13v4"/><path d="M14 13v4"/><path d="M18 13v4"/><path d="M2 13h20"/><path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z"/><path d="M6 13v4"/>',
   edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   fwd: '<path d="m9 18 6-6-6-6"/>',
@@ -388,6 +389,7 @@ function Schedule({
   const today = data.today;
   const last = addDays(today, RANGE - 1);
   const [mi, setMi] = useState(0);
+  const [all, setAll] = useState(false); // leader's view: who picked which day
   const [dir, setDir] = useState(0); // which way the month last moved, for the slide
   const swipe = useRef<[number, number] | null>(null);
   const [sheet, setSheet] = useState<"none" | "day" | "filter">("none");
@@ -664,6 +666,11 @@ function Schedule({
             <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: -0.4, marginRight: "auto" }}>
               {year}년 {month + 1}월
             </div>
+            {me.is_leader && (
+              <Btn type="button" aria-label="멤버별 되는 날 보기" aria-pressed={all} onClick={() => setAll(!all)} className={`t ${all ? "sel" : "ups press"}`} style={{ ...knob, marginRight: 12, color: all ? "var(--ink)" : "var(--meta)" }}>
+                <Icon name="users" size={17} sw={1.9} />
+              </Btn>
+            )}
             <Btn type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...knob, marginRight: 12, color: "var(--meta)" }}>
               <Icon name="refresh" size={17} sw={1.9} spin={spin} />
             </Btn>
@@ -688,7 +695,8 @@ function Schedule({
               const d = `${year}-${String(month + 1).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`;
               const inR = d >= today && d <= last;
               const isC = conf.has(d);
-              const on = inR && mine.has(d);
+              const everyone = data.members.length > 0 && data.members.every((m) => avail.get(m.id)?.has(d));
+              const on = inR && (all ? everyone : mine.has(d));
               const cls = !inR ? "" : isC ? "conf" : on ? "sel" : "ups";
               const faint = !inR || (!isC && !on && openRooms(d).length === 0);
               return (
@@ -705,7 +713,7 @@ function Schedule({
                   onContextMenu={(e) => e.preventDefault()}
                   onClick={() => {
                     if (held.current) held.current = false;
-                    else if (isC) openDay(d);
+                    else if (isC || all) openDay(d);
                     else toggle(d);
                   }}
                   style={{ height: 48, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -716,12 +724,29 @@ function Schedule({
                   >
                     {i + 1}
                   </span>
+                  {all && inR && (
+                    <span className="fade" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", justifyContent: "center", gap: 2 }}>
+                      {data.members.map((m) => (
+                        <span key={m.id} style={{ width: 4, height: 4, borderRadius: "50%", background: avail.get(m.id)?.has(d) ? "var(--ink)" : "#D6D3CC" }} />
+                      ))}
+                    </span>
+                  )}
                 </Btn>
               );
             })}
           </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", fontSize: 12, color: "var(--meta)" }}>
+          {all ? (
+            <div key="all" className="fade" style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
+              <span style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                {data.members.map((m) => (
+                  <span key={m.id} style={{ width: 4, height: 4, borderRadius: "50%", background: "var(--ink)" }} />
+                ))}
+              </span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{data.members.map((m) => m.name).join(" · ")}</span>
+            </div>
+          ) : (
+          <div key="mine" className="fade" style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
               <span style={{ width: 14, height: 14, borderRadius: "50%", background: "#D9D6CF", boxShadow: "inset 1.5px 1.5px 2px #A9A69F, inset -1.5px -1.5px 2px #FFFFFF" }} />
               내가 되는 날
@@ -734,6 +759,7 @@ function Schedule({
               <span style={{ color: "var(--faint)", fontSize: 13 }}>12</span>방 없음
             </span>
           </div>
+          )}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", padding: "22px 0 12px 22px" }}>
