@@ -406,7 +406,10 @@ function Schedule({
   const [day, setDay] = useState(today);
   const [room, setRoom] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
-  const [std, setStd] = useState<[boolean, boolean]>(() => store.get<[boolean, boolean]>("ujr.std", [true, true]));
+  const [std, setStd] = useState<boolean[]>(() => {
+    const saved = store.get<boolean[]>("ujr.std", []);
+    return STUDIOS.map((_, i) => saved[i] !== false); // a studio added later starts switched on
+  });
   const [optional, setOptional] = useState<string[]>(() => store.get<string[]>("ujr.optional", [])); // members who do NOT have to come
 
   const avail = useMemo(() => {
@@ -821,7 +824,9 @@ function Schedule({
                 </div>
                 {!isConf && (
                   <div style={{ display: "flex", flexDirection: "column", paddingBottom: 4 }}>
-                    {ROOMS.map((r) => {
+                    {!me.is_leader && dayRooms.length === 0 && <div style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", fontSize: 15, color: "var(--meta)" }}>빈 방이 없어요</div>}
+                    {/* free rooms first; full ones are only listed for the leader, who may have booked one */}
+                    {[...dayRooms, ...(me.is_leader ? ROOMS.filter((r) => !dayRooms.includes(r)) : [])].map((r) => {
                       const isOpen = open.has(`${r.id}|${day}`);
                       const can = isOpen || me.is_leader;
                       const on = can && pick?.id === r.id;
@@ -876,8 +881,8 @@ function Schedule({
                     label={name}
                     on={std[i]}
                     onToggle={() => {
-                      const nextStd: [boolean, boolean] = i === 0 ? [!std[0], std[1]] : [std[0], !std[1]];
-                      if (!nextStd[0] && !nextStd[1]) return;
+                      const nextStd = std.map((v, j) => (j === i ? !v : v));
+                      if (!nextStd.some(Boolean)) return;
                       setStd(nextStd);
                       store.set("ujr.std", nextStd);
                     }}
