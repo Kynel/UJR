@@ -631,7 +631,7 @@ function Schedule({
                       네이버 예약
                     </a>
                     {me.is_leader && (
-                      <button type="button" onClick={confirm} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                      <button type="button" onClick={later(confirm)} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                         확정
                       </button>
                     )}
@@ -640,7 +640,7 @@ function Schedule({
                 {isConf && (
                   <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
                     {me.is_leader && (
-                      <button type="button" onClick={cancel} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
+                      <button type="button" onClick={later(cancel)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
                         확정 취소
                       </button>
                     )}
@@ -680,7 +680,7 @@ function Schedule({
                     }}
                   />
                 ))}
-                <button type="button" onClick={() => setSheet("none")} className="prim t" style={{ marginTop: 14, height: 52, flexShrink: 0, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                <button type="button" onClick={later(() => setSheet("none"))} className="prim t" style={{ marginTop: 14, height: 52, flexShrink: 0, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                   완료
                 </button>
               </>
