@@ -19,3 +19,15 @@ export async function POST(request: Request) {
   if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json(data);
 }
+
+export async function PATCH(request: Request) {
+  const body = await request.json().catch(() => null);
+  const id = typeof body?.id === "string" ? body.id : "";
+  const name = typeof body?.name === "string" ? body.name.trim().slice(0, 12) : "";
+  const icon = ICONS.includes(body?.icon) ? body.icon : "";
+  if (!id || !name || !icon) return Response.json({ error: "이름과 악기를 골라 주세요" }, { status: 400 });
+  const { data, error } = await db().from("members").update({ name, icon }).eq("id", id).select("id,name,icon,is_leader").maybeSingle();
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (!data) return Response.json({ error: "프로필을 찾지 못했어요" }, { status: 404 });
+  return Response.json(data);
+}

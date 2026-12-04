@@ -30,6 +30,7 @@ const ICON: Record<string, string> = {
   bass: '<path d="m12.172 11.828 4.242-4.242"/><path d="M16.414 7.586A2 2 0 0 0 17 6.172V5a2 2 0 0 1 1.177-1.823L20.59 2.09a1 1 0 0 1 1.32 1.32l-1.088 2.412A2 2 0 0 1 19 7h-1a2 2 0 0 0-1.586.586"/><path d="m6 16 2 2"/><path d="M8.23 9.85a3 3 0 0 1 1.28-1.454 1 1 0 0 1 1.496.815 4 4 0 0 0 3.783 3.783 1 1 0 0 1 .815 1.496 3 3 0 0 1-1.454 1.28l-.92.38A2 2 0 0 0 12 18a4 4 0 0 1-4 4 6 6 0 0 1-6-6 4 4 0 0 1 4-4 2 2 0 0 0 1.85-1.23z"/>',
   drum: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="9" rx="10" ry="5"/><path d="M7 13.4v7.9"/><path d="M12 14v8"/><path d="M17 13.4v7.9"/><path d="M2 9v8a10 5 0 0 0 20 0V9"/>',
   keys: '<path d="M10 13v4"/><path d="M14 13v4"/><path d="M18 13v4"/><path d="M2 13h20"/><path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z"/><path d="M6 13v4"/>',
+  edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   fwd: '<path d="m9 18 6-6-6-6"/>',
@@ -127,7 +128,8 @@ const store = {
 export default function App() {
   const [data, setData] = useState<State | null>(null);
   const [meId, setMeId] = useState<string | null>(() => store.get<string | null>("ujr.me", null));
-  const [screen, setScreen] = useState<"pick" | "new" | "main">(() => (store.get<string | null>("ujr.me", null) ? "main" : "pick"));
+  const [screen, setScreen] = useState<"pick" | "new" | "edit" | "main">(() => (store.get<string | null>("ujr.me", null) ? "main" : "pick"));
+  const [editId, setEditId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -196,7 +198,25 @@ export default function App() {
         }}
       >
         {!data ? null : view === "pick" ? (
-          <Screen key="pick"><Picker members={data.members} onPick={enter} onNew={() => setScreen("new")} /></Screen>
+          <Screen key="pick"><Picker
+            members={data.members}
+            onPick={enter}
+            onNew={() => setScreen("new")}
+            onEdit={(id) => {
+              setEditId(id);
+              setScreen("edit");
+            }}
+          /></Screen>
+        ) : view === "edit" && data.members.some((m) => m.id === editId) ? (
+          <Screen key="edit"><NewProfile
+            member={data.members.find((m) => m.id === editId)}
+            onBack={() => setScreen("pick")}
+            onDone={(m) => {
+              setData((d) => (d ? { ...d, members: d.members.map((x) => (x.id === m.id ? m : x)) } : d));
+              setScreen("pick");
+            }}
+            say={say}
+          /></Screen>
         ) : view === "new" ? (
           <Screen key="new"><NewProfile
             onBack={() => setScreen("pick")}
@@ -242,16 +262,24 @@ function Screen({ children }: { children: React.ReactNode }) {
 }
 
 /* ---------- 1. profile picker ---------- */
-function Picker({ members, onPick, onNew }: { members: Member[]; onPick: (id: string) => void; onNew: () => void }) {
+function Picker({ members, onPick, onNew, onEdit }: { members: Member[]; onPick: (id: string) => void; onNew: () => void; onEdit: (id: string) => void }) {
+  const [editing, setEditing] = useState(false);
   return (
     <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "96px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.8 }}>UJR</div>
-        <div style={{ fontSize: 16, color: "var(--sub)" }}>누가 들어오나요?</div>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.8 }}>UJR</div>
+          <div style={{ fontSize: 16, color: "var(--sub)" }}>{editing ? "누구를 수정할까요?" : "누가 들어오나요?"}</div>
+        </div>
+        {members.length > 0 && (
+          <button type="button" aria-label="프로필 수정" aria-pressed={editing} onClick={() => setEditing(!editing)} className={`t ${editing ? "sel" : "ups press"}`} style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: editing ? "var(--ink)" : "var(--sub)" }}>
+            <Icon name="edit" size={17} />
+          </button>
+        )}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" }}>
         {members.map((m) => (
-          <button key={m.id} type="button" onClick={later(() => onPick(m.id))} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <button key={m.id} type="button" onClick={later(() => (editing ? onEdit(m.id) : onPick(m.id)))} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
             <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name={m.icon} size={38} sw={1.4} />
             </span>
@@ -276,17 +304,17 @@ function Picker({ members, onPick, onNew }: { members: Member[]; onPick: (id: st
 }
 
 /* ---------- 1-1. new profile ---------- */
-function NewProfile({ onBack, onDone, say }: { onBack: () => void; onDone: (m: Member) => void; say: (m: string) => void }) {
-  const [icon, setIcon] = useState("guitar");
-  const [name, setName] = useState("");
+function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: () => void; onDone: (m: Member) => void; say: (m: string) => void }) {
+  const [icon, setIcon] = useState(member?.icon ?? "guitar");
+  const [name, setName] = useState(member?.name ?? "");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      onDone(await api("/api/members", "POST", { name, icon }));
+      onDone(await api("/api/members", member ? "PATCH" : "POST", { id: member?.id, name, icon }));
     } catch (e) {
-      say(e instanceof Error ? e.message : "만들지 못했어요");
+      say(e instanceof Error ? e.message : "저장하지 못했어요");
       setBusy(false);
     }
   };
@@ -296,7 +324,7 @@ function NewProfile({ onBack, onDone, say }: { onBack: () => void; onDone: (m: M
         <Icon name="back" size={18} sw={2} />
       </button>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 60 }}>
-        <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: -0.7 }}>새 프로필</div>
+        <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: -0.7 }}>{member ? "프로필 수정" : "새 프로필"}</div>
         <div style={{ display: "flex", justifyContent: "space-between", padding: "44px 0 40px" }}>
           {INSTRUMENTS.map(([k, label]) => {
             const on = icon === k;
@@ -329,7 +357,7 @@ function NewProfile({ onBack, onDone, say }: { onBack: () => void; onDone: (m: M
           style={{ height: 58, padding: "0 22px", border: 0, borderRadius: 18, outline: "none", fontSize: 18, fontWeight: 500, color: "var(--ink)" }}
         />
         <button type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
-          만들기
+          {member ? "저장" : "만들기"}
         </button>
       </div>
     </div>
