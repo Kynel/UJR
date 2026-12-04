@@ -189,3 +189,25 @@ button.pressed > .knob.up {
   pointer-events: none;
   animation: fold-out 0.32s cubic-bezier(0.4, 0, 0.3, 1) forwards;
 }
+
+/* invisible native switch over each button: gives the tap its haptic tick on iOS */
+button {
+  position: relative;
+}
+.hx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.hx input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+button:disabled .hx {
+  display: none;
+}

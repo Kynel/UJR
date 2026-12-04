@@ -78,18 +78,22 @@ function haptic() {
       navigator.vibrate(8);
       return;
     }
-    // iOS Safari has no vibrate(); toggling a native switch control gives a light tap.
-    const label = document.createElement("label");
-    label.ariaHidden = "true";
-    label.style.display = "none";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.setAttribute("switch", "");
-    label.appendChild(input);
-    document.head.appendChild(label);
-    label.click();
-    document.head.removeChild(label);
   } catch {}
+}
+
+/**
+ * A button with a real switch control laid over it. iOS Safari has no vibrate() and only
+ * ticks when a finger lands directly on a native switch, so the tap goes through one.
+ */
+function Btn({ children, ...rest }: React.ComponentProps<"button">) {
+  return (
+    <button {...rest}>
+      {children}
+      <label className="hx" aria-hidden="true">
+        <input type="checkbox" tabIndex={-1} {...{ switch: "" }} onClick={(e) => e.stopPropagation()} />
+      </label>
+    </button>
+  );
 }
 
 /** Run a screen change a beat later so the press is seen before the screen moves. */
@@ -153,7 +157,8 @@ export default function App() {
     document.addEventListener("visibilitychange", onFocus);
     const timer = setInterval(load, 60_000);
     const onDown = (e: Event) => {
-      if ((e.target as Element | null)?.closest?.("button,a")) haptic();
+      const el = e.target as Element | null;
+      if (el?.closest?.("button,a") && !el.matches(".hx input")) haptic();
     };
     document.addEventListener("click", onDown, true);
     // keep the pressed look for a moment even on a quick tap
@@ -272,14 +277,14 @@ function Picker({ members, onPick, onNew, onEdit }: { members: Member[]; onPick:
           <div style={{ fontSize: 16, color: "var(--sub)" }}>{editing ? "누구를 수정할까요?" : "누가 들어오나요?"}</div>
         </div>
         {members.length > 0 && (
-          <button type="button" aria-label="프로필 수정" aria-pressed={editing} onClick={() => setEditing(!editing)} className={`t ${editing ? "sel" : "ups press"}`} style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: editing ? "var(--ink)" : "var(--sub)" }}>
+          <Btn type="button" aria-label="프로필 수정" aria-pressed={editing} onClick={() => setEditing(!editing)} className={`t ${editing ? "sel" : "ups press"}`} style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: editing ? "var(--ink)" : "var(--sub)" }}>
             <Icon name="edit" size={17} />
-          </button>
+          </Btn>
         )}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" }}>
         {members.map((m) => (
-          <button key={m.id} type="button" onClick={later(() => (editing ? onEdit(m.id) : onPick(m.id)))} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <Btn key={m.id} type="button" onClick={later(() => (editing ? onEdit(m.id) : onPick(m.id)))} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
             <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name={m.icon} size={38} sw={1.4} />
             </span>
@@ -290,14 +295,14 @@ function Picker({ members, onPick, onNew, onEdit }: { members: Member[]; onPick:
                 {m.is_leader ? " · 밴드장" : ""}
               </span>
             </span>
-          </button>
+          </Btn>
         ))}
-        <button type="button" onClick={later(onNew)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+        <Btn type="button" onClick={later(onNew)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
           <span className="knob in t" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="plus" size={26} />
           </span>
           <span style={{ fontSize: 15, color: "var(--sub)" }}>추가</span>
-        </button>
+        </Btn>
       </div>
     </div>
   );
@@ -320,16 +325,16 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
   };
   return (
     <div style={{ flex: 1, padding: "16px 24px 40px", display: "flex", flexDirection: "column" }}>
-      <button type="button" aria-label="뒤로" onClick={later(onBack)} className="ups press t" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Btn type="button" aria-label="뒤로" onClick={later(onBack)} className="ups press t" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <Icon name="back" size={18} sw={2} />
-      </button>
+      </Btn>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 60 }}>
         <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: -0.7 }}>{member ? "프로필 수정" : "새 프로필"}</div>
         <div style={{ display: "flex", justifyContent: "space-between", padding: "44px 0 40px" }}>
           {INSTRUMENTS.map(([k, label]) => {
             const on = icon === k;
             return (
-              <button
+              <Btn
                 key={k}
                 type="button"
                 aria-label={label}
@@ -341,7 +346,7 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
                   <Icon name={k} size={26} sw={1.5} />
                 </span>
                 {label}
-              </button>
+              </Btn>
             );
           })}
         </div>
@@ -356,9 +361,9 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
           className="in"
           style={{ height: 58, padding: "0 22px", border: 0, borderRadius: 18, outline: "none", fontSize: 18, fontWeight: 500, color: "var(--ink)" }}
         />
-        <button type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
+        <Btn type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
           {member ? "저장" : "만들기"}
-        </button>
+        </Btn>
       </div>
     </div>
   );
@@ -542,7 +547,7 @@ function Schedule({
 
   return (
     <>
-      <button type="button" aria-label="프로필 바꾸기" onClick={later(onProfile)} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
+      <Btn type="button" aria-label="프로필 바꾸기" onClick={later(onProfile)} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
         <span style={{ width: 28, height: 42, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Icon name={me.icon} size={26} sw={1.5} />
         </span>
@@ -550,14 +555,14 @@ function Schedule({
           <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: "var(--meta)" }}>UJR</span>
           <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.3 }}>{me.name}</span>
         </span>
-      </button>
+      </Btn>
 
       <div className="scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 0 calc(14px + env(safe-area-inset-bottom))" }}>
         <div className={`fold ${liveNext ? "open" : ""}`} aria-hidden={!liveNext}>
           <div style={{ overflow: "hidden", minHeight: 0 }}>
         {next && (
           <div className="up t card" style={{ margin: "10px 20px 22px", padding: "18px 16px 18px 20px", borderRadius: 22, display: "flex", alignItems: "center" }}>
-            <button type="button" className="cardbtn" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
+            <Btn type="button" className="cardbtn" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
               <span style={{ fontSize: 12, color: "var(--meta)", display: "flex", alignItems: "center", gap: 9 }}>
                 다음 합주
                 <span style={{ padding: "2px 8px", borderRadius: 6, background: "#FFE08A", color: "var(--ink)", fontWeight: 600 }}>
@@ -566,10 +571,10 @@ function Schedule({
               </span>
               <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: -0.4, marginTop: 2 }}>{fmt(next.day, true)} 19:00</span>
               <span style={{ fontSize: 14, color: "var(--sub)" }}>{nextRoom?.name}</span>
-            </button>
-            <button type="button" aria-label="단톡방에 공유" onClick={() => share(next.day)} className="ups press t" style={{ width: 44, height: 44, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            </Btn>
+            <Btn type="button" aria-label="단톡방에 공유" onClick={() => share(next.day)} className="ups press t" style={{ width: 44, height: 44, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="share" size={20} />
-            </button>
+            </Btn>
           </div>
         )}
           </div>
@@ -580,15 +585,15 @@ function Schedule({
             <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: -0.4, marginRight: "auto" }}>
               {year}년 {month + 1}월
             </div>
-            <button type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...knob, marginRight: 12, color: "var(--meta)" }}>
+            <Btn type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...knob, marginRight: 12, color: "var(--meta)" }}>
               <Icon name="refresh" size={17} sw={1.9} spin={spin} />
-            </button>
-            <button type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => setMi(mi - 1)} className="ups press t" style={{ ...knob, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
+            </Btn>
+            <Btn type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => setMi(mi - 1)} className="ups press t" style={{ ...knob, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="back" size={17} sw={2} />
-            </button>
-            <button type="button" aria-label="다음 달" disabled={mi >= months.length - 1} onClick={() => setMi(mi + 1)} className="ups press t" style={{ ...knob, marginRight: 6, color: mi >= months.length - 1 ? "var(--faint)" : "var(--ink)" }}>
+            </Btn>
+            <Btn type="button" aria-label="다음 달" disabled={mi >= months.length - 1} onClick={() => setMi(mi + 1)} className="ups press t" style={{ ...knob, marginRight: 6, color: mi >= months.length - 1 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="fwd" size={17} sw={2} />
-            </button>
+            </Btn>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", paddingBottom: 4, fontSize: 12, color: "var(--meta)", textAlign: "center" }}>
             {WD.map((w) => (
@@ -607,7 +612,7 @@ function Schedule({
               const cls = !inR ? "" : isC ? "conf" : on ? "sel" : "ups";
               const faint = !inR || (!isC && !on && openRooms(d).length === 0);
               return (
-                <button
+                <Btn
                   key={d}
                   type="button"
                   aria-label={`${month + 1}월 ${i + 1}일`}
@@ -622,7 +627,7 @@ function Schedule({
                   >
                     {i + 1}
                   </span>
-                </button>
+                </Btn>
               );
             })}
           </div>
@@ -643,13 +648,13 @@ function Schedule({
 
         <div style={{ display: "flex", alignItems: "center", padding: "22px 0 12px 22px" }}>
           <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.3, marginRight: "auto" }}>합주 가능한 날</div>
-          <button type="button" aria-label="필터" onClick={later(() => setSheet("filter"))} className="ups press t" style={{ ...knob, marginRight: 20 }}>
+          <Btn type="button" aria-label="필터" onClick={later(() => setSheet("filter"))} className="ups press t" style={{ ...knob, marginRight: 20 }}>
             <Icon name="filter" size={18} />
-          </button>
+          </Btn>
         </div>
         <div style={{ display: "flex", flexDirection: "column", padding: "2px 20px 10px" }}>
           {rows.map(({ d, where, leaving }) => (
-            <button
+            <Btn
               key={d}
               type="button"
               disabled={leaving}
@@ -664,7 +669,7 @@ function Schedule({
               <span style={{ color: "var(--faint)", display: "flex" }}>
                 <Icon name="fwd" size={18} sw={2} />
               </span>
-            </button>
+            </Btn>
           ))}
           {rows.length === 0 && <div className="fade" style={{ padding: "6px 4px", fontSize: 14, color: "var(--meta)" }}>아직 없어요</div>}
         </div>
@@ -692,7 +697,7 @@ function Schedule({
                       const isOpen = open.has(`${r.id}|${day}`);
                       const on = isOpen && pick?.id === r.id;
                       return (
-                        <button
+                        <Btn
                           key={r.id}
                           type="button"
                           aria-pressed={on}
@@ -703,7 +708,7 @@ function Schedule({
                           <span className={isOpen ? `knob t ${on ? "sel" : "ups"}` : ""} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
                           <span style={{ marginRight: "auto", paddingLeft: 8 }}>{r.name}</span>
                           <span style={{ fontSize: 14 }}>{isOpen ? r.price : "마감"}</span>
-                        </button>
+                        </Btn>
                       );
                     })}
                   </div>
@@ -714,22 +719,22 @@ function Schedule({
                       네이버 예약
                     </a>
                     {me.is_leader && (
-                      <button type="button" onClick={confirm} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                      <Btn type="button" onClick={confirm} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                         확정
-                      </button>
+                      </Btn>
                     )}
                   </div>
                 )}
                 {isConf && (
                   <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
                     {me.is_leader && (
-                      <button type="button" onClick={cancel} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
+                      <Btn type="button" onClick={cancel} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
                         확정 취소
-                      </button>
+                      </Btn>
                     )}
-                    <button type="button" onClick={() => share(day)} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                    <Btn type="button" onClick={() => share(day)} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                       단톡방에 공유
-                    </button>
+                    </Btn>
                   </div>
                 )}
               </>
@@ -763,9 +768,9 @@ function Schedule({
                     }}
                   />
                 ))}
-                <button type="button" onClick={() => closeSheet()} className="prim t" style={{ marginTop: 14, height: 52, flexShrink: 0, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                <Btn type="button" onClick={() => closeSheet()} className="prim t" style={{ marginTop: 14, height: 52, flexShrink: 0, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                   완료
-                </button>
+                </Btn>
               </>
             )}
           </div>
@@ -777,7 +782,7 @@ function Schedule({
 
 function Row({ label, icon, on, onToggle }: { label: string; icon?: string; on: boolean; onToggle: () => void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onToggle} style={{ height: 52, flexShrink: 0, display: "flex", alignItems: "center", gap: 12, fontSize: 16, textAlign: "left" }}>
+    <Btn type="button" aria-pressed={on} onClick={onToggle} style={{ height: 52, flexShrink: 0, display: "flex", alignItems: "center", gap: 12, fontSize: 16, textAlign: "left" }}>
       {icon && (
         <span style={{ width: 24, height: 32, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Icon name={icon} size={20} sw={1.6} />
@@ -785,6 +790,6 @@ function Row({ label, icon, on, onToggle }: { label: string; icon?: string; on: 
       )}
       <span style={{ marginRight: "auto" }}>{label}</span>
       <span className={`knob t ${on ? "sel" : "ups"}`} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0, marginRight: 4 }} />
-    </button>
+    </Btn>
   );
 }
