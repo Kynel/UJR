@@ -388,6 +388,8 @@ function Schedule({
   const today = data.today;
   const last = addDays(today, RANGE - 1);
   const [mi, setMi] = useState(0);
+  const [dir, setDir] = useState(0); // which way the month last moved, for the slide
+  const swipe = useRef<[number, number] | null>(null);
   const [sheet, setSheet] = useState<"none" | "day" | "filter">("none");
   const [closing, setClosing] = useState(false);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
@@ -433,6 +435,55 @@ function Schedule({
   const [year, month] = months[Math.min(mi, months.length - 1)];
   const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+  const go = (n: number) => {
+    const next = mi + n;
+    if (next < 0 || next >= months.length) return;
+    setDir(n);
+    setMi(next);
+  };
+  // drag the sheet down to close it
+  const sheetEl = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; t: number; dy: number } | null>(null);
+  const onSheetStart = (e: React.TouchEvent) => {
+    const el = sheetEl.current;
+    drag.current = el && !closing && e.touches.length === 1 && el.scrollTop <= 0 ? { y: e.touches[0].clientY, t: Date.now(), dy: 0 } : null;
+  };
+  const onSheetMove = (e: React.TouchEvent) => {
+    const d = drag.current;
+    const el = sheetEl.current;
+    if (!d || !el) return;
+    d.dy = Math.max(0, e.touches[0].clientY - d.y);
+    el.style.transition = "none";
+    el.style.transform = d.dy > 4 ? `translateY(${d.dy}px)` : "";
+  };
+  const onSheetEnd = () => {
+    const d = drag.current;
+    const el = sheetEl.current;
+    drag.current = null;
+    if (!d || !el || d.dy <= 4) return;
+    const fast = d.dy / Math.max(1, Date.now() - d.t) > 0.5;
+    if (d.dy > 90 || (fast && d.dy > 30)) {
+      haptic();
+      closeSheet();
+    } else {
+      el.style.transition = "transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)";
+      el.style.transform = "";
+    }
+  };
+  const onSwipeStart = (e: React.TouchEvent) => {
+    swipe.current = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null;
+  };
+  const onSwipeEnd = (e: React.TouchEvent) => {
+    const from = swipe.current;
+    swipe.current = null;
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from[0];
+    const dy = e.changedTouches[0].clientY - from[1];
+    if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    haptic();
+    go(dx < 0 ? 1 : -1);
+  };
 
   const toggle = async (d: string) => {
     const on = !mine.has(d);
@@ -588,19 +639,20 @@ function Schedule({
             <Btn type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...knob, marginRight: 12, color: "var(--meta)" }}>
               <Icon name="refresh" size={17} sw={1.9} spin={spin} />
             </Btn>
-            <Btn type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => setMi(mi - 1)} className="ups press t" style={{ ...knob, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
+            <Btn type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => go(-1)} className="ups press t" style={{ ...knob, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="back" size={17} sw={2} />
             </Btn>
-            <Btn type="button" aria-label="다음 달" disabled={mi >= months.length - 1} onClick={() => setMi(mi + 1)} className="ups press t" style={{ ...knob, marginRight: 6, color: mi >= months.length - 1 ? "var(--faint)" : "var(--ink)" }}>
+            <Btn type="button" aria-label="다음 달" disabled={mi >= months.length - 1} onClick={() => go(1)} className="ups press t" style={{ ...knob, marginRight: 6, color: mi >= months.length - 1 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="fwd" size={17} sw={2} />
             </Btn>
           </div>
+          <div onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} style={{ display: "flex", flexDirection: "column", touchAction: "pan-y", overflow: "hidden", margin: "0 -8px", padding: "0 8px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", paddingBottom: 4, fontSize: 12, color: "var(--meta)", textAlign: "center" }}>
             {WD.map((w) => (
               <div key={w}>{w}</div>
             ))}
           </div>
-          <div key={`${year}-${month}`} className="fade" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
+          <div key={`${year}-${month}`} className={dir > 0 ? "slide-l" : dir < 0 ? "slide-r" : "fade"} style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
             {Array.from({ length: first }, (_, i) => (
               <div key={`p${i}`} />
             ))}
@@ -630,6 +682,7 @@ function Schedule({
                 </Btn>
               );
             })}
+          </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", fontSize: 12, color: "var(--meta)" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
@@ -679,8 +732,13 @@ function Schedule({
         <>
           <button type="button" aria-label="닫기" onClick={() => closeSheet()} className={`scrim ${closing ? "closing" : ""}`} style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
           <div
+            ref={sheetEl}
+            onTouchStart={onSheetStart}
+            onTouchMove={onSheetMove}
+            onTouchEnd={onSheetEnd}
+            onTouchCancel={onSheetEnd}
             className={`sheet ${closing ? "closing" : ""}`}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "var(--bg)", borderRadius: "28px 28px 0 0", padding: "10px 20px calc(24px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: sheet === "day" ? 14 : 0, maxHeight: "86%", overflowY: "auto" }}
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "var(--bg)", borderRadius: "28px 28px 0 0", padding: "10px 20px calc(24px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: sheet === "day" ? 14 : 0, maxHeight: "86%", overflowY: "auto", overscrollBehavior: "contain" }}
           >
             <div style={{ alignSelf: "center", width: 36, height: 4, borderRadius: 2, background: "#D9D7D2", flexShrink: 0 }} />
             {sheet === "day" ? (

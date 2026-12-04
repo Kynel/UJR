@@ -211,3 +211,28 @@ button {
 button:disabled .hx {
   display: none;
 }
+
+/* calendar month sliding in from the side it was swiped from */
+@keyframes slide-l {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+@keyframes slide-r {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+.slide-l {
+  animation: slide-l 0.3s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.slide-r {
+  animation: slide-r 0.3s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
