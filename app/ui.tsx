@@ -652,7 +652,7 @@ function Schedule({
               <div key={w}>{w}</div>
             ))}
           </div>
-          <div key={`${year}-${month}`} className={dir > 0 ? "slide-l" : dir < 0 ? "slide-r" : "fade"} style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
+          <div key={`${year}-${month}`} className={dir > 0 ? "slide-l" : dir < 0 ? "slide-r" : "fade"} style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: "repeat(6, 48px)" }}>
             {Array.from({ length: first }, (_, i) => (
               <div key={`p${i}`} />
             ))}
