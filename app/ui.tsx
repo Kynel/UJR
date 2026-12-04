@@ -22,20 +22,21 @@ const INSTRUMENTS: [string, string][] = [
   ["drum", "드럼"],
   ["keys", "키보드"],
 ];
+/* Icons: Lucide (ISC License) */
 const ICON: Record<string, string> = {
-  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+  mic: '<path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12"/><path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2s-2.775-3.369-1.5-4.5"/><circle cx="16" cy="7" r="5"/>',
   guitar:
-    '<path d="M14 10l6.5-6.5M18.5 3l2.5 2.5"/><path d="M14.5 9.5c-1.2-1.2-3-1-4 .2-.8 1-2 1-3.2 1.3C5 11.5 3.5 13.3 3.5 15.5c0 2.8 2.2 5 5 5 2.2 0 4-1.5 4.5-3.8.3-1.2.3-2.4 1.3-3.2 1.2-1 1.4-2.8.2-4z"/><circle cx="9" cy="15" r="1.3"/>',
-  bass: '<path d="M12.5 11.5L20 4M17.5 3l3.5 3.5"/><path d="M13 11c-1.6-1.6-3.6-.2-3.8 1.4-.1 1-1 1.4-2 1.6-2.2.4-3.7 1.6-3.7 3.6 0 1.6 1.3 2.9 2.9 2.9 2 0 3.2-1.5 3.6-3.7.2-1 .6-1.9 1.6-2 1.6-.2 3-2.2 1.4-3.8z"/><path d="M6.5 16l1.5 1.5"/>',
-  drum: '<ellipse cx="12" cy="9.5" rx="8" ry="3.5"/><path d="M4 9.5v6.5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V9.5"/><path d="M8 12.7v6.3M16 12.7v6.3M3 3l6.5 4.5M21 3l-6.5 4.5"/>',
-  keys: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7.5 12v6M12 12v6M16.5 12v6"/><path d="M7.5 6v6M12 6v6M16.5 6v6" stroke-width="3.2"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  back: '<path d="M15 5l-7 7 7 7"/>',
-  fwd: '<path d="M9 5l7 7-7 7"/>',
-  share: '<path d="M12 15V4M8 7.5L12 3.5l4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>',
-  refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
+    '<path d="m11.9 12.1 4.514-4.514"/><path d="M20.1 2.3a1 1 0 0 0-1.4 0l-1.114 1.114A2 2 0 0 0 17 4.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 17.828 7h1.344a2 2 0 0 0 1.414-.586L21.7 5.3a1 1 0 0 0 0-1.4z"/><path d="m6 16 2 2"/><path d="M8.23 9.85A3 3 0 0 1 11 8a5 5 0 0 1 5 5 3 3 0 0 1-1.85 2.77l-.92.38A2 2 0 0 0 12 18a4 4 0 0 1-4 4 6 6 0 0 1-6-6 4 4 0 0 1 4-4 2 2 0 0 0 1.85-1.23z"/>',
+  bass: '<path d="m12.172 11.828 4.242-4.242"/><path d="M16.414 7.586A2 2 0 0 0 17 6.172V5a2 2 0 0 1 1.177-1.823L20.59 2.09a1 1 0 0 1 1.32 1.32l-1.088 2.412A2 2 0 0 1 19 7h-1a2 2 0 0 0-1.586.586"/><path d="m6 16 2 2"/><path d="M8.23 9.85a3 3 0 0 1 1.28-1.454 1 1 0 0 1 1.496.815 4 4 0 0 0 3.783 3.783 1 1 0 0 1 .815 1.496 3 3 0 0 1-1.454 1.28l-.92.38A2 2 0 0 0 12 18a4 4 0 0 1-4 4 6 6 0 0 1-6-6 4 4 0 0 1 4-4 2 2 0 0 0 1.85-1.23z"/>',
+  drum: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="9" rx="10" ry="5"/><path d="M7 13.4v7.9"/><path d="M12 14v8"/><path d="M17 13.4v7.9"/><path d="M2 9v8a10 5 0 0 0 20 0V9"/>',
+  keys: '<path d="M10 13v4"/><path d="M14 13v4"/><path d="M18 13v4"/><path d="M2 13h20"/><path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z"/><path d="M6 13v4"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  fwd: '<path d="m9 18 6-6-6-6"/>',
+  share: '<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   filter:
-    '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
 };
 
 function Icon({ name, size = 22, sw = 1.8, spin = false }: { name: string; size?: number; sw?: number; spin?: boolean }) {
@@ -599,7 +600,7 @@ function Schedule({
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", fontSize: 12, color: "var(--meta)" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-              <span style={{ width: 14, height: 14, borderRadius: "50%", background: "#E2E0DA", boxShadow: "inset 1.5px 1.5px 2px #B0ADA6, inset -1.5px -1.5px 2px #FFFFFF" }} />
+              <span style={{ width: 14, height: 14, borderRadius: "50%", background: "#D9D6CF", boxShadow: "inset 1.5px 1.5px 2px #A9A69F, inset -1.5px -1.5px 2px #FFFFFF" }} />
               내가 되는 날
             </span>
             <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
