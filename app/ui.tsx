@@ -195,23 +195,23 @@ export default function App() {
         }}
       >
         {!data ? null : view === "pick" ? (
-          <Picker members={data.members} onPick={enter} onNew={() => setScreen("new")} />
+          <Screen key="pick"><Picker members={data.members} onPick={enter} onNew={() => setScreen("new")} /></Screen>
         ) : view === "new" ? (
-          <NewProfile
+          <Screen key="new"><NewProfile
             onBack={() => setScreen("pick")}
             onDone={async (m) => {
               setData((d) => (d ? { ...d, members: [...d.members, m] } : d));
               enter(m.id);
             }}
             say={say}
-          />
+          /></Screen>
         ) : me ? (
-          <Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={() => setScreen("pick")} />
+          <Screen key="main"><Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={() => setScreen("pick")} /></Screen>
         ) : null}
         {toast && (
           <div
             role="status"
-            className="up"
+            className="up pop"
             style={{
               position: "absolute",
               left: 24,
@@ -228,6 +228,14 @@ export default function App() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function Screen({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="screen" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+      {children}
     </div>
   );
 }
@@ -347,6 +355,15 @@ function Schedule({
   const last = addDays(today, RANGE - 1);
   const [mi, setMi] = useState(0);
   const [sheet, setSheet] = useState<"none" | "day" | "filter">("none");
+  const [closing, setClosing] = useState(false);
+  const closeSheet = (after?: () => void) => {
+    setClosing(true);
+    setTimeout(() => {
+      setSheet("none");
+      setClosing(false);
+      after?.();
+    }, 260);
+  };
   const [day, setDay] = useState(today);
   const [room, setRoom] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
@@ -410,7 +427,11 @@ function Schedule({
     setSpin(false);
   };
 
-  const next = data.rehearsals.find((r) => r.day >= today) ?? null;
+  const liveNext = data.rehearsals.find((r) => r.day >= today) ?? null;
+  // keep showing the last card while it folds away
+  const [kept, setKept] = useState(liveNext);
+  if (liveNext && (liveNext.day !== kept?.day || liveNext.room !== kept?.room)) setKept(liveNext);
+  const next = liveNext ?? kept;
   const nextRoom = next && ROOMS.find((r) => r.id === next.room);
   const dday = next ? diffDays(next.day, today) : 0;
   const cands: string[] = [];
@@ -446,8 +467,10 @@ function Schedule({
 
   const confirm = async () => {
     if (!pick) return;
-    setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== day), { day, room: pick.id }].sort((a, b) => a.day.localeCompare(b.day)) });
-    setSheet("none");
+    const chosen = pick.id;
+    closeSheet(() =>
+      setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== day), { day, room: chosen }].sort((a, b) => a.day.localeCompare(b.day)) }),
+    );
     try {
       await api("/api/rehearsal", "POST", { memberId: me.id, day, room: pick.id });
     } catch (e) {
@@ -456,8 +479,7 @@ function Schedule({
     }
   };
   const cancel = async () => {
-    setData((s) => s && { ...s, rehearsals: s.rehearsals.filter((r) => r.day !== day) });
-    setSheet("none");
+    closeSheet(() => setData((s) => s && { ...s, rehearsals: s.rehearsals.filter((r) => r.day !== day) }));
     try {
       await api("/api/rehearsal", "DELETE", { memberId: me.id, day });
     } catch (e) {
@@ -481,9 +503,11 @@ function Schedule({
       </button>
 
       <div className="scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 0 calc(14px + env(safe-area-inset-bottom))" }}>
+        <div className={`fold ${liveNext ? "open" : ""}`} aria-hidden={!liveNext}>
+          <div style={{ overflow: "hidden", minHeight: 0 }}>
         {next && (
-          <div className="up" style={{ margin: "10px 20px 0", padding: "18px 16px 18px 20px", borderRadius: 22, display: "flex", alignItems: "center" }}>
-            <button type="button" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
+          <div className="up t card" style={{ margin: "10px 20px 22px", padding: "18px 16px 18px 20px", borderRadius: 22, display: "flex", alignItems: "center" }}>
+            <button type="button" className="cardbtn" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
               <span style={{ fontSize: 12, color: "var(--meta)", display: "flex", alignItems: "center", gap: 9 }}>
                 다음 합주
                 <span style={{ padding: "3px 10px", borderRadius: 11, background: "#FFD866", boxShadow: "inset 2px 2px 4px #D2A93C, inset -2px -2px 4px #FFEFB5", color: "var(--ink)", fontWeight: 600 }}>
@@ -498,8 +522,10 @@ function Schedule({
             </button>
           </div>
         )}
+          </div>
+        </div>
 
-        <div style={{ margin: "18px 14px 0", display: "flex", flexDirection: "column" }}>
+        <div style={{ margin: "0 14px 0", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", alignItems: "center", padding: "8px 0 12px 8px" }}>
             <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: -0.4, marginRight: "auto" }}>
               {year}년 {month + 1}월
@@ -519,7 +545,7 @@ function Schedule({
               <div key={w}>{w}</div>
             ))}
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
+          <div key={`${year}-${month}`} className="fade" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
             {Array.from({ length: first }, (_, i) => (
               <div key={`p${i}`} />
             ))}
@@ -573,7 +599,7 @@ function Schedule({
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "2px 20px 24px" }}>
           {cands.map((d) => (
-            <button key={d} type="button" onClick={later(() => openDay(d))} className="ups press t" style={{ height: 64, flexShrink: 0, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
+            <button key={d} type="button" onClick={later(() => openDay(d))} className="ups press t pop" style={{ height: 64, flexShrink: 0, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
               <span style={{ display: "flex", flexDirection: "column", gap: 1, marginRight: "auto" }}>
                 <span style={{ fontSize: 16, fontWeight: 500 }}>{fmt(d, false)}</span>
                 <span style={{ fontSize: 13, color: "var(--meta)" }}>{[...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ")}</span>
@@ -589,9 +615,9 @@ function Schedule({
 
       {sheet !== "none" && (
         <>
-          <button type="button" aria-label="닫기" onClick={() => setSheet("none")} className="scrim" style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
+          <button type="button" aria-label="닫기" onClick={() => closeSheet()} className={`scrim ${closing ? "closing" : ""}`} style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
           <div
-            className="sheet"
+            className={`sheet ${closing ? "closing" : ""}`}
             style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "var(--bg)", borderRadius: "28px 28px 0 0", padding: "10px 20px calc(24px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: sheet === "day" ? 14 : 0, maxHeight: "86%", overflowY: "auto" }}
           >
             <div style={{ alignSelf: "center", width: 36, height: 4, borderRadius: 2, background: "#D9D7D2", flexShrink: 0 }} />
@@ -631,7 +657,7 @@ function Schedule({
                       네이버 예약
                     </a>
                     {me.is_leader && (
-                      <button type="button" onClick={later(confirm)} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                      <button type="button" onClick={confirm} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                         확정
                       </button>
                     )}
@@ -640,7 +666,7 @@ function Schedule({
                 {isConf && (
                   <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
                     {me.is_leader && (
-                      <button type="button" onClick={later(cancel)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
+                      <button type="button" onClick={cancel} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
                         확정 취소
                       </button>
                     )}
@@ -680,7 +706,7 @@ function Schedule({
                     }}
                   />
                 ))}
-                <button type="button" onClick={later(() => setSheet("none"))} className="prim t" style={{ marginTop: 14, height: 52, flexShrink: 0, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
+                <button type="button" onClick={() => closeSheet()} className="prim t" style={{ marginTop: 14, height: 52, flexShrink: 0, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                   완료
                 </button>
               </>

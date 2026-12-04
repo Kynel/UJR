@@ -103,3 +103,67 @@ button.pressed > .knob.up {
 .scrim {
   animation: fade-in 0.25s ease;
 }
+
+/* motion */
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.sheet.closing {
+  animation: sheet-down 0.26s cubic-bezier(0.5, 0, 0.8, 0.4) forwards;
+}
+.scrim.closing {
+  animation: fade-out 0.26s ease forwards;
+}
+.screen {
+  animation: screen-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.fade {
+  animation: fade-in 0.28s ease;
+}
+.pop {
+  animation: pop-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.42s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.3s ease;
+}
+.fold.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* a card whose main area is the button presses in as a whole */
+.card:has(> .cardbtn:active),
+.card:has(> .cardbtn.pressed) {
+  background: #e6e4df;
+  box-shadow: inset 3px 3px 5px #b4b1aa, inset -3px -3px 5px #ffffff;
+}
