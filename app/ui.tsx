@@ -407,8 +407,9 @@ function Schedule({
   const [room, setRoom] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
   const [std, setStd] = useState<boolean[]>(() => {
-    const saved = store.get<boolean[]>("ujr.std", []);
-    return STUDIOS.map((_, i) => saved[i] !== false); // a studio added later starts switched on
+    // the last studio is a fallback choice, so it starts switched off
+    const saved = store.get<boolean[]>("ujr.std2", store.get<boolean[]>("ujr.std", []).slice(0, 2));
+    return STUDIOS.map((_, i) => saved[i] ?? i < 2);
   });
   const [optional, setOptional] = useState<string[]>(() => store.get<string[]>("ujr.optional", [])); // members who do NOT have to come
 
@@ -884,7 +885,7 @@ function Schedule({
                       const nextStd = std.map((v, j) => (j === i ? !v : v));
                       if (!nextStd.some(Boolean)) return;
                       setStd(nextStd);
-                      store.set("ujr.std", nextStd);
+                      store.set("ujr.std2", nextStd);
                     }}
                   />
                 ))}
