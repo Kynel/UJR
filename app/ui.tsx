@@ -90,6 +90,11 @@ function haptic() {
   } catch {}
 }
 
+/** Run a screen change a beat later so the press is seen before the screen moves. */
+const later = (fn: () => void) => () => {
+  setTimeout(fn, 190);
+};
+
 async function api(path: string, method = "GET", body?: unknown) {
   const res = await fetch(path, {
     method,
@@ -148,9 +153,18 @@ export default function App() {
       if ((e.target as Element | null)?.closest?.("button,a")) haptic();
     };
     document.addEventListener("click", onDown, true);
+    // keep the pressed look for a moment even on a quick tap
+    const onPress = (e: Event) => {
+      const el = (e.target as Element | null)?.closest?.("button,a");
+      if (!el) return;
+      el.classList.add("pressed");
+      setTimeout(() => el.classList.remove("pressed"), 300);
+    };
+    document.addEventListener("pointerdown", onPress, true);
     return () => {
       document.removeEventListener("visibilitychange", onFocus);
       document.removeEventListener("click", onDown, true);
+      document.removeEventListener("pointerdown", onPress, true);
       clearInterval(timer);
       clearTimeout(first);
     };
@@ -228,7 +242,7 @@ function Picker({ members, onPick, onNew }: { members: Member[]; onPick: (id: st
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" }}>
         {members.map((m) => (
-          <button key={m.id} type="button" onClick={() => onPick(m.id)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <button key={m.id} type="button" onClick={later(() => onPick(m.id))} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
             <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name={m.icon} size={38} sw={1.4} />
             </span>
@@ -241,8 +255,8 @@ function Picker({ members, onPick, onNew }: { members: Member[]; onPick: (id: st
             </span>
           </button>
         ))}
-        <button type="button" onClick={onNew} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-          <span className="in" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <button type="button" onClick={later(onNew)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <span className="knob in t" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="plus" size={26} />
           </span>
           <span style={{ fontSize: 15, color: "var(--sub)" }}>추가</span>
@@ -269,7 +283,7 @@ function NewProfile({ onBack, onDone, say }: { onBack: () => void; onDone: (m: M
   };
   return (
     <div style={{ flex: 1, padding: "16px 24px 40px", display: "flex", flexDirection: "column" }}>
-      <button type="button" aria-label="뒤로" onClick={onBack} className="ups press t" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <button type="button" aria-label="뒤로" onClick={later(onBack)} className="ups press t" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <Icon name="back" size={18} sw={2} />
       </button>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 60 }}>
@@ -456,7 +470,7 @@ function Schedule({
 
   return (
     <>
-      <button type="button" aria-label="프로필 바꾸기" onClick={onProfile} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
+      <button type="button" aria-label="프로필 바꾸기" onClick={later(onProfile)} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
         <span style={{ width: 28, height: 42, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Icon name={me.icon} size={26} sw={1.5} />
         </span>
@@ -469,7 +483,7 @@ function Schedule({
       <div className="scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 0 calc(14px + env(safe-area-inset-bottom))" }}>
         {next && (
           <div className="up" style={{ margin: "10px 20px 0", padding: "18px 16px 18px 20px", borderRadius: 22, display: "flex", alignItems: "center" }}>
-            <button type="button" onClick={() => openDay(next.day)} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
+            <button type="button" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
               <span style={{ fontSize: 12, color: "var(--meta)", display: "flex", alignItems: "center", gap: 9 }}>
                 다음 합주
                 <span style={{ padding: "3px 10px", borderRadius: 11, background: "#FFD866", boxShadow: "inset 2px 2px 4px #D2A93C, inset -2px -2px 4px #FFEFB5", color: "var(--ink)", fontWeight: 600 }}>
@@ -553,13 +567,13 @@ function Schedule({
 
         <div style={{ display: "flex", alignItems: "center", padding: "22px 0 12px 22px" }}>
           <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.3, marginRight: "auto" }}>합주 가능한 날</div>
-          <button type="button" aria-label="필터" onClick={() => setSheet("filter")} className="ups press t" style={{ ...knob, marginRight: 20 }}>
+          <button type="button" aria-label="필터" onClick={later(() => setSheet("filter"))} className="ups press t" style={{ ...knob, marginRight: 20 }}>
             <Icon name="filter" size={18} />
           </button>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "2px 20px 24px" }}>
           {cands.map((d) => (
-            <button key={d} type="button" onClick={() => openDay(d)} className="ups press t" style={{ height: 64, flexShrink: 0, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
+            <button key={d} type="button" onClick={later(() => openDay(d))} className="ups press t" style={{ height: 64, flexShrink: 0, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
               <span style={{ display: "flex", flexDirection: "column", gap: 1, marginRight: "auto" }}>
                 <span style={{ fontSize: 16, fontWeight: 500 }}>{fmt(d, false)}</span>
                 <span style={{ fontSize: 13, color: "var(--meta)" }}>{[...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ")}</span>

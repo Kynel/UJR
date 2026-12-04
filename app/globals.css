@@ -54,7 +54,11 @@ a {
 }
 .sel,
 .ups.press:active,
-button:active > .knob.ups {
+.ups.press.pressed,
+button:active > .knob.ups,
+button:active > .knob.up,
+button.pressed > .knob.ups,
+button.pressed > .knob.up {
   background: #e2e0da;
   box-shadow: inset 2px 2px 3px #b4b1aa, inset -2px -2px 3px #ffffff;
 }
@@ -68,7 +72,8 @@ button:active > .knob.ups {
   box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.22), inset -1px -1px 2px rgba(0, 0, 0, 0.22),
     4px 4px 10px #c8c6c0, -5px -5px 12px #ffffff;
 }
-.prim:active {
+.prim:active,
+.prim.pressed {
   background: #5a5751;
   box-shadow: inset 2px 2px 3px #3a3833, inset -2px -2px 3px #7a7770;
 }
