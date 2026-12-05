@@ -97,12 +97,12 @@ function Place({ room, small = false }: { room: Room; small?: boolean }) {
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: small ? 14 : 16, color: small ? "var(--sub)" : "var(--ink)" }}>
         {room.name}
       </span>
-      <a href={naverMap(room.studio)} target="_blank" rel="noreferrer" aria-label="네이버 지도" className="ups press t" style={knob}>
+      <Out href={naverMap(room.studio)} aria-label="네이버 지도" className="ups press t" style={knob}>
         <MapMark kind="naver" />
-      </a>
-      <a href={kakaoMap(room.studio)} target="_blank" rel="noreferrer" aria-label="카카오맵" className="ups press t" style={knob}>
+      </Out>
+      <Out href={kakaoMap(room.studio)} aria-label="카카오맵" className="ups press t" style={knob}>
         <MapMark kind="kakao" />
-      </a>
+      </Out>
     </div>
   );
 }
@@ -143,6 +143,14 @@ function Btn({ children, ...rest }: React.ComponentProps<"button">) {
       </label>
     </button>
   );
+}
+
+/**
+ * A way out to another site. A link can't carry the switch (a tap on the switch is never also a tap on
+ * the link), so it is a Btn like the rest that opens the page in a new tab itself, in the same tap.
+ */
+function Out({ href, ...rest }: Omit<React.ComponentProps<"button">, "type" | "onClick"> & { href: string }) {
+  return <Btn type="button" role="link" onClick={() => window.open(href, "_blank", "noreferrer")} {...rest} />;
 }
 
 /** Open something a beat later so the press is seen first. */
@@ -1349,9 +1357,9 @@ function Schedule({
                 )}
                 {!isConf && pick && (
                   <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
-                    <a href={bookUrl(pick)} target="_blank" rel="noreferrer" className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Out href={bookUrl(pick)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "center" }}>
                       네이버 예약
-                    </a>
+                    </Out>
                     {me.is_leader && (
                       <Btn type="button" onClick={confirm} className="prim t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 600 }}>
                         확정
