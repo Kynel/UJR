@@ -70,23 +70,9 @@ function Icon({ name, size = 22, sw = 1.8 }: { name: string; size?: number; sw?:
   );
 }
 
-/** The two map apps: a pin in each one's colour, with its initial. */
+/** The two map apps, by their own app icons. */
 function MapMark({ kind }: { kind: "naver" | "kakao" }) {
-  const naver = kind === "naver";
-  return (
-    <svg aria-hidden="true" width={22} height={22} viewBox="0 0 24 24">
-      <path
-        d="M12 2C7.86 2 4.5 5.24 4.5 9.25c0 5.1 6.08 11.07 6.92 11.88a.83.83 0 0 0 1.16 0C13.42 20.32 19.5 14.35 19.5 9.25 19.5 5.24 16.14 2 12 2Z"
-        fill={naver ? "#03C75A" : "#FEE500"}
-        stroke={naver ? "none" : "#D8BF00"}
-        strokeWidth={0.8}
-      />
-      <path
-        d={naver ? "M9.2 12.45V6.05h1.6l2.4 3.6v-3.6h1.6v6.4h-1.6l-2.4-3.6v3.6Z" : "M9.05 6.05h1.6v2.55l2.25-2.55h1.95l-2.7 2.95 2.85 3.45h-1.95l-1.95-2.45-.45.5v1.95h-1.6Z"}
-        fill={naver ? "#FFFFFF" : "#3C1E1E"}
-      />
-    </svg>
-  );
+  return <span aria-hidden="true" className={`appicon ${kind}`} />;
 }
 
 /** Where a rehearsal is: the room by its studio's full name, and the studio on Naver Map and Kakao Map. */
