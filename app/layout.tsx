@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Asta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-// served from this site; the Latin part comes with the page, Hangul arrives in the pieces the text needs
-const asta = Asta_Sans({ subsets: ["latin"], weight: "variable", display: "swap", variable: "--font-asta", adjustFontFallback: false });
+// Asta Sans (SIL OFL, licence in app/fonts), cut down with pyftsubset to Latin and the 2,350 everyday Hangul syllables.
+// It is one file that arrives with the page, so text never changes font after it has been shown.
+const asta = localFont({ src: "./fonts/AstaSans-KR.woff2", weight: "300 800", display: "swap", variable: "--font-asta", adjustFontFallback: false });
 
 export const metadata: Metadata = {
   title: "UJR",

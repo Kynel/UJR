@@ -108,23 +108,180 @@ function Btn({ children, ...rest }: React.ComponentProps<"button">) {
   );
 }
 
-/** Run a screen change a beat later so the press is seen before the screen moves. */
+/** Open something a beat later so the press is seen first. */
 const later = (fn: () => void) => () => {
   setTimeout(fn, 120);
 };
 
 /* ---------- motion ---------- */
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const E_OUT = "cubic-bezier(0.32, 0.72, 0, 1)"; // the same curves as --e-out and --e-in in globals.css
+const E_IN = "cubic-bezier(0.4, 0, 1, 1)";
 
-/** Swap screens: the old one fades away as a picture while the new one arrives (see ::view-transition in globals.css). */
-function swap(fn: () => void) {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
-  if (!doc.startViewTransition) return fn();
-  const root = document.documentElement;
-  root.style.setProperty("--lead", "90ms"); // the new screen waits for the old one to clear
-  const clear = () => root.style.removeProperty("--lead");
-  doc.startViewTransition(() => flushSync(fn)).finished.then(clear, clear);
+let leaving = false; // a screen is on its way out
+let carrying = false; // true while the next screen is being put up with a profile icon on its way to it
+let land: (() => void) | null = null; // puts a travelling profile icon down at once
+
+/**
+ * Change screens. The old one fades away, then the new one is put in its place and its parts arrive (.rise).
+ * `from` is the profile icon on the old screen: it does not fade with the rest but travels to its place
+ * (marked data-me) on the new one. Everything here is plain DOM animation, so it runs the same in every browser.
+ */
+function swap(fn: () => void, from?: Element | null) {
+  if (leaving) return fn(); // something else changes the screen meanwhile: no second animation on top
+  land?.();
+  const old = document.querySelector<HTMLElement>(".screen");
+  if (!old || reduced()) return fn();
+  leaving = true;
+  old.style.pointerEvents = "none";
+  // a copy of the icon stays where it is while its screen fades
+  const icon = from instanceof HTMLElement ? from : null;
+  let ghost: HTMLElement | null = null;
+  if (icon) {
+    const r = icon.getBoundingClientRect();
+    ghost = icon.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute("data-me");
+    ghost.className = "";
+    Object.assign(ghost.style, {
+      position: "fixed",
+      left: `${r.left}px`,
+      top: `${r.top}px`,
+      width: `${r.width}px`,
+      height: `${r.height}px`,
+      margin: "0",
+      zIndex: "30",
+      pointerEvents: "none",
+      transformOrigin: "0 0",
+      color: getComputedStyle(icon).color,
+    });
+    document.body.appendChild(ghost);
+    icon.style.visibility = "hidden";
+  }
+  // the fade waits a moment, so the press that started it is seen
+  const out = old.animate(
+    [
+      { opacity: 1, transform: "none" },
+      { opacity: 0, transform: "translateY(-8px)" },
+    ],
+    { duration: 140, delay: 90, easing: E_IN, fill: "forwards" },
+  );
+  const next = () => {
+    leaving = false;
+    carrying = !!ghost;
+    try {
+      flushSync(fn);
+    } finally {
+      carrying = false;
+    }
+    if (old.isConnected) {
+      // nothing replaced the screen after all
+      out.cancel();
+      old.style.pointerEvents = "";
+      if (icon) icon.style.visibility = "";
+      ghost?.remove();
+      return;
+    }
+    const now = document.querySelector<HTMLElement>(".screen");
+    if (now) {
+      // the second tap of a double tap was meant for the screen that left
+      now.style.pointerEvents = "none";
+      setTimeout(() => (now.style.pointerEvents = ""), 250);
+    }
+    if (!ghost) return;
+    const g = ghost;
+    const to = now?.querySelector<HTMLElement>("[data-me]");
+    if (!to) {
+      g.animate({ opacity: [1, 0] }, { duration: 140, easing: E_IN, fill: "forwards" }).finished.then(() => g.remove(), () => g.remove());
+      return;
+    }
+    // the copy travels to where the icon sits on the new screen, and is exchanged for the real one there
+    const a = g.getBoundingClientRect();
+    const b = to.getBoundingClientRect();
+    const opt = { duration: 440, easing: E_OUT, fill: "forwards" } as const;
+    const [sa, sb] = [g.querySelector("svg"), to.querySelector("svg")];
+    if (sa && sb) sa.animate({ strokeWidth: [sa.getAttribute("stroke-width") ?? "", sb.getAttribute("stroke-width") ?? ""] }, opt);
+    const fly = g.animate({ transform: ["none", `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.width / a.width})`] }, opt);
+    to.style.visibility = "hidden";
+    const done = () => {
+      if (land !== done) return;
+      land = null;
+      to.style.visibility = "";
+      g.remove();
+    };
+    land = done;
+    fly.finished.then(done, done);
+  };
+  out.finished.then(next, next);
 }
+
+/* ---------- taps ----------
+   The pressed look is a class instead of :active. That lets it wait a moment on touch, so a finger that
+   is starting a scroll or a swipe never shows it, and lets it last long enough to be seen on the quickest tap. */
+function watchTaps() {
+  const owner = new WeakMap<Element, object>(); // the press an element is showing; a later one takes over
+  const letGo = (el: Element, me: object, wait: number) =>
+    setTimeout(() => {
+      if (owner.get(el) !== me) return;
+      owner.delete(el);
+      el.classList.remove("pressed");
+    }, wait);
+  const down = (e: PointerEvent) => {
+    if (!e.isPrimary || e.button > 0) return;
+    const el = (e.target as Element | null)?.closest?.("button,a");
+    if (!el || el.matches(":disabled")) return;
+    const me = {};
+    owner.set(el, me);
+    let at = 0; // when the look went on
+    const show = () => {
+      if (at || owner.get(el) !== me) return;
+      at = performance.now();
+      el.classList.add("pressed");
+    };
+    const timer = e.pointerType === "touch" ? setTimeout(show, 70) : (show(), undefined);
+    const types = ["pointermove", "pointerup", "pointercancel"] as const;
+    const on = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (ev.type === "pointermove" && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) <= 10) return;
+      clearTimeout(timer);
+      for (const type of types) document.removeEventListener(type, on, true);
+      if (ev.type !== "pointerup") return void letGo(el, me, 0); // it became a scroll or a swipe
+      show(); // a tap shorter than the wait is answered all the same
+      letGo(el, me, Math.max(0, 200 - (performance.now() - at)));
+    };
+    for (const type of types) document.addEventListener(type, on, true);
+  };
+  const click = (e: MouseEvent) => {
+    const target = e.target as Element | null;
+    const el = target?.closest?.("button,a");
+    if (!el || target?.matches(".hx input")) return; // the switch repeats the click it was given
+    haptic();
+    if (owner.has(el)) return;
+    // pressed from the keyboard, or by a finger that wandered: answered all the same
+    const me = {};
+    owner.set(el, me);
+    el.classList.add("pressed");
+    letGo(el, me, 200);
+  };
+  document.addEventListener("pointerdown", down, true);
+  document.addEventListener("click", click, true);
+  return () => {
+    document.removeEventListener("pointerdown", down, true);
+    document.removeEventListener("click", click, true);
+  };
+}
+
+/** The finger a gesture is following, if it is still down. */
+const touchOf = (e: React.TouchEvent, id: number) => Array.from(e.touches).find((t) => t.identifier === id);
+
+/**
+ * How fast a drag was going when it was let go at `now`, in px/ms, from its last [time, position] samples.
+ * Only the last tenth of a second counts, and a finger that rested before lifting has no speed left.
+ */
+const speed = (pts: [number, number][], now: number) => {
+  const [t1, x1] = pts[pts.length - 1] ?? [0, 0];
+  const [t0, x0] = pts.find(([t]) => t1 - t <= 100) ?? [t1, x1];
+  return t1 > t0 && now - t1 < 80 ? (x1 - x0) / (t1 - t0) : 0;
+};
 
 /** Resistance past an edge: follows the finger less and less, never further than `max`. */
 const rubber = (x: number, max = 56) => (x * 0.55 * max) / (max + x * 0.55);
@@ -160,9 +317,10 @@ const pageX = (i: number, n: number, x = 0) => `translateX(calc(${-i} * (100% + 
 /** The refresh icon: turns at a steady pace while busy, then finishes its turn and slows to a stop. */
 function Spinner({ on, children }: { on: boolean; children: React.ReactNode }) {
   const [phase, setPhase] = useState<"" | "run" | "stop">("");
-  if (on && phase !== "run") setPhase("run");
+  if (on && phase === "") setPhase("run");
   return (
-    <span className={`spinner ${phase}`} onAnimationIteration={() => !on && setPhase("stop")} onAnimationEnd={() => !on && setPhase("")}>
+    // asked again while it slows down: it finishes that turn first, so it never jumps back
+    <span className={`spinner ${phase}`} onAnimationIteration={() => !on && setPhase("stop")} onAnimationEnd={() => setPhase(on ? "run" : "")}>
       {children}
     </span>
   );
@@ -220,9 +378,20 @@ const live = {
 };
 if (typeof window !== "undefined") {
   try {
-    live.state = readState(localStorage.getItem(SAVED));
+    const text = localStorage.getItem(SAVED);
+    const saved = readState(text);
+    // the copy may be from an earlier day: the date is then the device's (Korea time), the rest waits for the server
+    const now = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    if (saved && saved.today >= now) live.put(saved, text ?? "");
+    else if (saved) live.put({ ...saved, today: now });
   } catch {}
 }
+/** Keep what is on screen for the next visit. */
+const keep = (text = JSON.stringify(live.state)) => {
+  try {
+    localStorage.setItem(SAVED, text);
+  } catch {}
+};
 const subscribe = (f: () => void) => {
   live.subs.add(f);
   return () => {
@@ -232,16 +401,30 @@ const subscribe = (f: () => void) => {
 const setData: React.Dispatch<React.SetStateAction<State | null>> = (next) => live.put(typeof next === "function" ? next(live.state) : next);
 
 let epoch = 0; // moves whenever a save starts or ends: a read that overlapped one may be out of date
+let pending = 0; // saves on their way
+let failed = false; // a save did not arrive, so the screen may show more than the server has (until the next read)
 let writing: Promise<unknown> = Promise.resolve();
+let keeping: ReturnType<typeof setTimeout> | undefined;
 /** Save something. Reads wait for it, so a refresh can never put back what was just changed. */
 function save<T>(send: () => Promise<T>) {
   epoch++;
+  pending++;
+  clearTimeout(keeping);
   const sent = send();
-  const done = sent.then(
-    () => epoch++,
-    () => epoch++,
-  );
-  writing = Promise.all([writing, done]);
+  const done = (ok: boolean) => {
+    epoch++;
+    pending--;
+    if (!ok) failed = true;
+    // everything has arrived: what the screen shows is what the next visit should start from
+    if (!pending && !failed) keeping = setTimeout(keep, 500);
+  };
+  writing = Promise.all([
+    writing,
+    sent.then(
+      () => done(true),
+      () => done(false),
+    ),
+  ]);
   return sent;
 }
 
@@ -256,12 +439,26 @@ async function fetchState() {
   return { next, text };
 }
 
+/** False until the app's font can be drawn: text is first shown in its own face and never changes under the reader. */
+function useFont() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const done = () => setReady(true);
+    const family = getComputedStyle(document.documentElement).getPropertyValue("--font-asta").trim();
+    const late = setTimeout(done, 1500); // on a very slow line the system font shows meanwhile
+    Promise.resolve(family && document.fonts ? document.fonts.load(`16px ${family}`, "가A1") : null).then(done, done);
+    return () => clearTimeout(late);
+  }, []);
+  return ready;
+}
+
 export default function App() {
   const data = useSyncExternalStore(
     subscribe,
     () => live.state,
     () => null,
   );
+  const font = useFont();
   const [meId, setMeId] = useState<string | null>(() => store.get<string | null>("ujr.me", null));
   const [screen, setScreen] = useState<"pick" | "new" | "edit" | "main">(() => (store.get<string | null>("ujr.me", null) ? "main" : "pick"));
   const [editId, setEditId] = useState<string | null>(null);
@@ -280,15 +477,14 @@ export default function App() {
   const load = useCallback(async () => {
     try {
       for (let i = 0; i < 4; i++) {
-        await writing;
+        while (pending) await writing; // every save on its way, also the ones started during the wait
         const at = epoch;
         const { next, text } = await fetchState();
         if (at !== epoch) continue; // a save crossed this read: ask again
+        failed = false;
         if (text !== live.text) {
           live.put(next, text);
-          try {
-            localStorage.setItem(SAVED, text);
-          } catch {}
+          keep(text);
         }
         return;
       }
@@ -303,31 +499,10 @@ export default function App() {
     const onFocus = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onFocus);
     const timer = setInterval(load, 60_000);
-    const onDown = (e: Event) => {
-      const el = e.target as Element | null;
-      if (el?.closest?.("button,a") && !el.matches(".hx input")) haptic();
-    };
-    document.addEventListener("click", onDown, true);
-    // pressed for as long as the finger is down, and never shorter than a beat; a touch that turns into a scroll lets go at once
-    const onPress = (e: PointerEvent) => {
-      const el = (e.target as Element | null)?.closest?.("button,a");
-      if (!el) return;
-      el.classList.add("pressed");
-      const t0 = performance.now();
-      const end = (ev: PointerEvent) => {
-        if (ev.pointerId !== e.pointerId) return;
-        document.removeEventListener("pointerup", end, true);
-        document.removeEventListener("pointercancel", end, true);
-        setTimeout(() => el.classList.remove("pressed"), ev.type === "pointercancel" ? 0 : Math.max(0, 200 - (performance.now() - t0)));
-      };
-      document.addEventListener("pointerup", end, true);
-      document.addEventListener("pointercancel", end, true);
-    };
-    document.addEventListener("pointerdown", onPress, true);
+    const unwatch = watchTaps();
     return () => {
       document.removeEventListener("visibilitychange", onFocus);
-      document.removeEventListener("click", onDown, true);
-      document.removeEventListener("pointerdown", onPress, true);
+      unwatch();
       clearInterval(timer);
       clearTimeout(first);
     };
@@ -342,7 +517,7 @@ export default function App() {
     setMeId(id);
     setScreen("main");
   };
-  const go = (s: typeof screen) => swap(() => setScreen(s));
+  const go = (s: typeof screen, icon?: Element | null) => swap(() => setScreen(s), icon);
 
   return (
     <div style={{ height: "100dvh", display: "flex", justifyContent: "center", background: "var(--bg)" }}>
@@ -358,11 +533,11 @@ export default function App() {
           paddingTop: "env(safe-area-inset-top)",
         }}
       >
-        {!data ? null : view === "pick" ? (
+        {!data || !font ? null : view === "pick" ? (
           <Screen key="pick"><Picker
             members={data.members}
             meId={meId}
-            onPick={(id) => swap(() => enter(id))}
+            onPick={(id, icon) => swap(() => enter(id), icon)}
             onNew={() => go("new")}
             onEdit={(id) => swap(() => {
               setEditId(id);
@@ -389,7 +564,7 @@ export default function App() {
             say={say}
           /></Screen>
         ) : me ? (
-          <Screen key="main"><Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={() => go("pick")} /></Screen>
+          <Screen key="main"><Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={(icon) => go("pick", icon)} /></Screen>
         ) : null}
         {toast.msg && (
           <div
@@ -417,16 +592,16 @@ export default function App() {
 
 function Screen({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+    <div className="screen" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
       {children}
     </div>
   );
 }
 
 /* ---------- 1. profile picker ---------- */
-function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; meId: string | null; onPick: (id: string) => void; onNew: () => void; onEdit: (id: string) => void }) {
+function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; meId: string | null; onPick: (id: string, icon: Element | null) => void; onNew: () => void; onEdit: (id: string) => void }) {
   const [editing, setEditing] = useState(false);
-  const [hero, setHero] = useState(meId); // whose icon travels to (or came back from) the schedule header
+  const [carried] = useState(() => carrying); // a profile icon is on its way here from the schedule
   return (
     <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "96px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
       <div className="rise" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
@@ -441,19 +616,16 @@ function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; m
         )}
       </div>
       {/* with an icon travelling in from the schedule, the grid only fades: the icon has to land exactly where it will sit */}
-      <div className="rise" style={{ "--i": 1, "--rise": hero ? "0px" : undefined, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" } as React.CSSProperties}>
+      <div className="rise" style={{ "--i": 1, "--rise": carried ? "0px" : undefined, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" } as React.CSSProperties}>
         {members.map((m) => (
           <Btn
             key={m.id}
             type="button"
-            onClick={() => {
-              if (!editing) setHero(m.id);
-              later(() => (editing ? onEdit(m.id) : onPick(m.id)))();
-            }}
+            onClick={(e) => (editing ? onEdit(m.id) : onPick(m.id, e.currentTarget.querySelector("[data-icon]")))}
             style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}
           >
             <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <span style={{ display: "flex", viewTransitionName: !editing && hero === m.id ? "me" : undefined }}>
+              <span data-icon="" data-me={m.id === meId ? "" : undefined} style={{ display: "flex" }}>
                 <Icon name={m.icon} size={38} sw={1.4} />
               </span>
             </span>
@@ -466,7 +638,7 @@ function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; m
             </span>
           </Btn>
         ))}
-        <Btn type="button" onClick={later(onNew)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+        <Btn type="button" onClick={onNew} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
           <span className="knob in t" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="plus" size={26} />
           </span>
@@ -494,7 +666,7 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
   };
   return (
     <div style={{ flex: 1, padding: "16px 24px 40px", display: "flex", flexDirection: "column" }}>
-      <Btn type="button" aria-label="뒤로" onClick={later(onBack)} className="ups press t rise" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Btn type="button" aria-label="뒤로" onClick={() => !busy && onBack()} className="ups press t rise" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <Icon name="back" size={18} sw={2} />
       </Btn>
       <div className="rise" style={{ "--i": 1, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 60 } as React.CSSProperties}>
@@ -552,7 +724,7 @@ function Schedule({
   me: Member;
   reload: () => Promise<void>;
   say: (m: string) => void;
-  onProfile: () => void;
+  onProfile: (icon: Element | null) => void;
 }) {
   const today = data.today;
   const last = addDays(today, RANGE - 1);
@@ -579,9 +751,17 @@ function Schedule({
     // aim a little below the screen: it is still moving when it goes out of sight, and nothing waits for a tail
     springSheet(el, scrimEl.current, sheetY(el), el.offsetHeight + 40, v).finished.then(done, done);
   };
+  const quiet = useRef(false); // just after the sheet opens, a tap on it is the second half of the double tap that opened it
   useLayoutEffect(() => {
     const el = sheetEl.current;
-    if (sheet !== "none" && el) springSheet(el, scrimEl.current, el.offsetHeight, 0);
+    if (sheet === "none" || !el) return;
+    springSheet(el, scrimEl.current, el.offsetHeight, 0);
+    quiet.current = true;
+    const timer = setTimeout(() => (quiet.current = false), 250);
+    return () => {
+      clearTimeout(timer);
+      quiet.current = false;
+    };
   }, [sheet]);
   const [day, setDay] = useState(today);
   const [room, setRoom] = useState<string | null>(null);
@@ -625,12 +805,13 @@ function Schedule({
     setMi(next);
   };
   // the sheet follows the finger: down to close it, a little way up against resistance
-  const drag = useRef<{ y: number; y0: number; on: boolean; pts: [number, number][] } | null>(null);
+  const drag = useRef<{ id: number; y: number; y0: number; on: boolean; pts: [number, number][] } | null>(null);
   const onSheetStart = (e: React.TouchEvent) => {
     const el = sheetEl.current;
     const scrim = scrimEl.current;
+    if (e.touches.length > 1) return; // a second finger changes nothing: the first one keeps the sheet
     drag.current = null;
-    if (!el || !scrim || closing.current || e.touches.length !== 1 || el.scrollTop > 0) return;
+    if (!el || !scrim || closing.current || el.scrollTop > 0) return;
     const y0 = sheetY(el);
     if (y0 > 0.5) {
       // caught while it is still on its way up: it stops under the finger
@@ -638,14 +819,15 @@ function Schedule({
       el.style.transform = `translateY(${y0}px)`;
       scrim.style.opacity = String(1 - y0 / el.offsetHeight);
     }
-    drag.current = { y: e.touches[0].clientY - y0, y0, on: false, pts: [[e.timeStamp, y0]] };
+    drag.current = { id: e.touches[0].identifier, y: e.touches[0].clientY - y0, y0, on: false, pts: [[e.timeStamp, y0]] };
   };
   const onSheetMove = (e: React.TouchEvent) => {
     const d = drag.current;
     const el = sheetEl.current;
     const scrim = scrimEl.current;
-    if (!d || !el || !scrim) return;
-    let y = e.touches[0].clientY - d.y;
+    const t = d && touchOf(e, d.id);
+    if (!d || !t || !el || !scrim) return;
+    let y = t.clientY - d.y;
     if (!d.on && Math.abs(y - d.y0) <= 4) return;
     d.on = true;
     if (y < 0) y = el.scrollHeight > el.clientHeight ? 0 : -rubber(-y);
@@ -654,15 +836,15 @@ function Schedule({
     el.style.transform = `translateY(${y}px)`;
     scrim.style.opacity = String(1 - Math.max(0, y) / el.offsetHeight);
   };
-  const onSheetEnd = () => {
+  const onSheetEnd = (e: React.TouchEvent) => {
     const d = drag.current;
     const el = sheetEl.current;
     const scrim = scrimEl.current;
+    if (d && touchOf(e, d.id)) return; // another finger left; the one being followed is still down
     drag.current = null;
     if (!d || !el || !scrim || (!d.on && d.y0 <= 0.5)) return;
-    const [t0, ya] = d.pts[0];
-    const [t1, y1] = d.pts[d.pts.length - 1];
-    const v = t1 > t0 ? ((y1 - ya) / (t1 - t0)) * 1000 : 0; // px/s over the last few moves
+    const y1 = d.pts[d.pts.length - 1][1];
+    const v = speed(d.pts, e.timeStamp) * 1000; // px/s
     const dy = y1 - d.y0;
     if ((dy > 90 && v > -100) || (v > 500 && dy > 30)) {
       haptic();
@@ -673,16 +855,18 @@ function Schedule({
   };
   // the months sit side by side on one track, and the track follows the finger
   const track = useRef<HTMLDivElement>(null);
-  const pan = useRef<{ x: number; y: number; lock: 0 | 1 | 2; from: number; pts: [number, number][] } | null>(null);
+  const pan = useRef<{ id: number; x: number; y: number; lock: 0 | 1 | 2; from: number; pts: [number, number][] } | null>(null);
   const onSwipeStart = (e: React.TouchEvent) => {
-    pan.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, lock: 0, from: 0, pts: [] } : null;
+    if (e.touches.length > 1) return; // a second finger changes nothing: the first one keeps the months
+    pan.current = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY, lock: 0, from: 0, pts: [[e.timeStamp, 0]] };
   };
   const onSwipeMove = (e: React.TouchEvent) => {
     const p = pan.current;
     const el = track.current;
-    if (!p || !el) return;
-    const dx = e.touches[0].clientX - p.x;
-    const dy = e.touches[0].clientY - p.y;
+    const t = p && touchOf(e, p.id);
+    if (!p || !t || !el) return;
+    const dx = t.clientX - p.x;
+    const dy = t.clientY - p.y;
     if (p.lock === 0) {
       if (Math.hypot(dx, dy) < 10) return;
       p.lock = Math.abs(dx) >= Math.abs(dy) * 1.5 ? 1 : 2; // sideways moves the months, anything else is a scroll
@@ -698,14 +882,14 @@ function Schedule({
     if (p.pts.length > 5) p.pts.shift();
     el.style.transform = pageX(mi, months.length, edge ? Math.sign(to) * rubber(Math.abs(to)) : to);
   };
-  const onSwipeEnd = () => {
+  const onSwipeEnd = (e: React.TouchEvent) => {
     const p = pan.current;
     const el = track.current;
+    if (p && touchOf(e, p.id)) return; // another finger left; the one being followed is still down
     pan.current = null;
     if (!p || p.lock !== 1 || !el) return;
-    const [t0, x0] = p.pts[0] ?? [0, 0];
-    const [t1, dx] = p.pts[p.pts.length - 1] ?? [0, 0];
-    const v = t1 > t0 ? (dx - x0) / (t1 - t0) : 0; // px/ms over the last few moves
+    const dx = p.pts[p.pts.length - 1][1];
+    const v = speed(p.pts, e.timeStamp); // px/ms
     // far enough, or a quick flick the same way
     const n = Math.abs(dx) >= 44 || (Math.abs(v) > 0.4 && Math.abs(dx) > 12 && v * dx > 0) ? (dx < 0 ? 1 : -1) : 0;
     const next = Math.min(months.length - 1, Math.max(0, mi + n));
@@ -801,21 +985,40 @@ function Schedule({
 
   // holding a day opens its sheet, whatever the day's state
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  // true from the moment a hold opens the sheet until just after that finger has lifted:
+  // whatever its lifting clicks on (the day, the scrim, a button of the sheet that rose under it) is not a tap
   const held = useRef(false);
+  const afterHold = () => {
+    held.current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const over = () => {
+      clearTimeout(timer);
+      held.current = false;
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+      document.removeEventListener("pointerdown", over, true);
+    };
+    const up = () => {
+      timer = setTimeout(over, 300);
+    };
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    document.addEventListener("pointerdown", over, true); // the next touch is a new one whatever happened
+  };
+  const stray = () => held.current || quiet.current;
   const endHold = () => {
     if (hold.current) clearTimeout(hold.current.timer);
     hold.current = null;
   };
   const startHold = (d: string, e: React.PointerEvent) => {
     endHold();
-    held.current = false;
     hold.current = {
       x: e.clientX,
       y: e.clientY,
       timer: setTimeout(() => {
         hold.current = null;
-        held.current = true;
         pan.current = null;
+        afterHold();
         haptic();
         openDay(d);
       }, 420),
@@ -837,21 +1040,25 @@ function Schedule({
   const confirm = async () => {
     if (!pick) return;
     const chosen = pick.id;
-    closeSheet(() =>
-      setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== day), { day, room: chosen }].sort((a, b) => a.day.localeCompare(b.day)) }),
+    let refused = false; // the server said no before the sheet was out of the way: then nothing is shown as changed
+    closeSheet(
+      () => refused || setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== day), { day, room: chosen }].sort((a, b) => a.day.localeCompare(b.day)) }),
     );
     try {
       await save(() => api("/api/rehearsal", "POST", { memberId: me.id, day, room: chosen }));
     } catch (e) {
+      refused = true;
       say(e instanceof Error ? e.message : "확정하지 못했어요");
       reload();
     }
   };
   const cancel = async () => {
-    closeSheet(() => setData((s) => s && { ...s, rehearsals: s.rehearsals.filter((r) => r.day !== day) }));
+    let refused = false;
+    closeSheet(() => refused || setData((s) => s && { ...s, rehearsals: s.rehearsals.filter((r) => r.day !== day) }));
     try {
       await save(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day }));
     } catch (e) {
+      refused = true;
       say(e instanceof Error ? e.message : "취소하지 못했어요");
       reload();
     }
@@ -861,9 +1068,10 @@ function Schedule({
 
   return (
     <>
-      <Btn type="button" aria-label="프로필 바꾸기" onClick={later(onProfile)} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
+      <Btn type="button" aria-label="프로필 바꾸기" onClick={(e) => onProfile(e.currentTarget.querySelector("[data-me]"))} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
         <span style={{ width: 28, height: 42, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <span style={{ display: "flex", viewTransitionName: "me" }}>
+          {/* it only fades in; when the icon travels here from the picker, this one stays hidden until that one lands */}
+          <span data-me="" className="rise" style={{ "--rise": "0px", display: "flex" } as React.CSSProperties}>
             <Icon name={me.icon} size={26} sw={1.5} />
           </span>
         </span>
@@ -958,8 +1166,8 @@ function Schedule({
                   onPointerCancel={endHold}
                   onContextMenu={(e) => e.preventDefault()}
                   onClick={() => {
-                    if (held.current) held.current = false;
-                    else if (isC || all) openDay(d);
+                    if (held.current) return;
+                    if (isC || all) openDay(d);
                     else toggle(d);
                   }}
                   style={{ height: 48, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -1049,13 +1257,15 @@ function Schedule({
             ref={scrimEl}
             type="button"
             aria-label="닫기"
-            onClick={() => {
-              // lifting the finger after a hold lands here; that is not a tap to close
-              if (held.current) held.current = false;
-              else closeSheet();
-            }} className="scrim" style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
+            onClick={() => stray() || closeSheet()}
+            className="scrim" style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
           <div
             ref={sheetEl}
+            onClickCapture={(e) => {
+              if (!stray()) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onTouchStart={onSheetStart}
             onTouchMove={onSheetMove}
             onTouchEnd={onSheetEnd}

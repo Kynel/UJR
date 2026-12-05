@@ -17,7 +17,6 @@
   --e-press: cubic-bezier(0.2, 0, 0, 1); /* going down: quick, no bounce */
   --e-spring: cubic-bezier(0.3, 1.35, 0.5, 1); /* stand-in where linear() is missing; the real spring is set below */
   --rise: 12px; /* how far arriving content travels */
-  --lead: 0ms; /* wait before a screen's content starts to arrive (set while another screen is leaving) */
 
   /* shadow colours, and their fully transparent twins so raised and sunken can blend into each other */
   --sh-lo: #d2d0cb;
@@ -86,11 +85,9 @@ a {
   background: var(--bg);
   box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 2px 2px 3px var(--sh-in), inset -2px -2px 3px var(--sh-hi);
 }
+/* .pressed is put on a button or link while it is being pressed (watchTaps in ui.tsx) */
 .sel,
-.ups.press:active,
 .ups.press.pressed,
-button:active > .knob.ups,
-button:active > .knob.up,
 button.pressed > .knob.ups,
 button.pressed > .knob.up {
   background: #d9d6cf;
@@ -101,16 +98,12 @@ button.pressed > .knob.up {
   box-shadow: 0 0 0 rgb(207 164 54 / 0), 0 0 0 rgb(255 240 184 / 0), inset 2px 2px 3px #cfa436, inset -2px -2px 3px #fff0b8;
 }
 /* a surface that is already sunken goes a little deeper under the finger, so every tap is answered at once */
-button:active > .knob.sel,
-button:active > .knob.in,
 button.pressed > .knob.sel,
 button.pressed > .knob.in,
-button.sel:active,
 button.sel.pressed {
   background: #cfccc4;
   box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 3px 3px 5px #9d9a93, inset -2px -2px 3px var(--sh-hi);
 }
-button:active > .knob.conf,
 button.pressed > .knob.conf {
   background: #f6cd58;
   box-shadow: 0 0 0 rgb(207 164 54 / 0), 0 0 0 rgb(255 240 184 / 0), inset 3px 3px 5px #c0962b, inset -2px -2px 3px #fff0b8;
@@ -122,7 +115,6 @@ button.pressed > .knob.conf {
   box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.22), inset -1px -1px 2px rgba(0, 0, 0, 0.22), 4px 4px 10px #c8c6c0,
     -5px -5px 12px #ffffff;
 }
-.prim:active,
 .prim.pressed {
   background-color: #595650;
   box-shadow: inset 2px 2px 3px #3a3833, inset -2px -2px 3px #7a7770, 0 0 0 rgb(200 198 192 / 0), 0 0 0 rgb(255 255 255 / 0);
@@ -131,7 +123,6 @@ button.pressed > .knob.conf {
   opacity: 0.45;
 }
 /* a card whose main area is the button presses in as a whole */
-.card:has(> .cardbtn:active),
 .card:has(> .cardbtn.pressed) {
   background: #dfdcd6;
   box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 3px 3px 5px var(--sh-in), inset -3px -3px 5px var(--sh-hi);
@@ -139,13 +130,9 @@ button.pressed > .knob.conf {
 /* going down is quick and has no bounce; coming back up is the spring on .t */
 .sel,
 .conf,
-.press:active,
 .press.pressed,
-button:active > .knob,
 button.pressed > .knob,
-.prim:active,
 .prim.pressed,
-.card:has(> .cardbtn:active),
 .card:has(> .cardbtn.pressed) {
   transition-duration: var(--t-press), var(--t-press), var(--t-fade), var(--t-fade);
   transition-timing-function: var(--e-press), var(--e-press), ease, ease;
@@ -170,43 +157,10 @@ button.pressed > .knob,
 }
 /* the parts of a screen arrive one after another, 40 ms apart */
 .rise {
-  animation: rise var(--t-move) var(--e-out) calc(var(--lead) + var(--i, 0) * 40ms) backwards;
+  animation: rise var(--t-move) var(--e-out) calc(var(--i, 0) * 40ms) backwards;
 }
 .fade {
   animation: fade-in var(--t-fade) ease backwards;
-}
-
-/* ---------- screen change: the old screen fades away, the profile icon travels to its new place ---------- */
-@keyframes vt-out {
-  to {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-}
-::view-transition {
-  pointer-events: none;
-}
-::view-transition-image-pair(root) {
-  isolation: auto;
-}
-::view-transition-old(root) {
-  animation: vt-out 140ms var(--e-in) both;
-  mix-blend-mode: normal;
-  z-index: 1;
-}
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-::view-transition-group(me) {
-  animation-duration: 440ms;
-  animation-timing-function: var(--e-out);
-  z-index: 2;
-}
-::view-transition-old(me),
-::view-transition-new(me) {
-  animation-duration: 200ms;
-  height: 100%;
 }
 
 /* ---------- bottom sheet (moved by a spring in ui.tsx) ---------- */
@@ -346,6 +300,17 @@ button.pressed > .knob,
     transform: rotate(180deg);
   }
 }
+/* without motion the icon dims and comes back instead of turning; every round ends as it began */
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@keyframes settle {
+  to {
+    opacity: 1;
+  }
+}
 .spinner {
   display: flex;
 }
@@ -383,14 +348,11 @@ button.pressed > .knob,
   .toast.out {
     animation-name: fade-out;
   }
-  .spinner.run,
-  .spinner.stop {
-    animation: fade-in 700ms ease-in-out infinite alternate;
+  .spinner.run {
+    animation: pulse 900ms ease-in-out infinite;
   }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation-duration: 1ms !important;
+  .spinner.stop {
+    animation: settle 1ms;
   }
 }
 
