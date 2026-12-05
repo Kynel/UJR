@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { ROOMS, STUDIOS, STUDIO_SHORT, bookUrl } from "@/lib/rooms";
+import { ROOMS, STUDIOS, bookUrl, kakaoMap, naverMap, type Room } from "@/lib/rooms";
 
 type Member = { id: string; name: string; icon: string; is_leader: boolean };
 type State = {
@@ -67,6 +67,43 @@ function Icon({ name, size = 22, sw = 1.8 }: { name: string; size?: number; sw?:
       strokeLinejoin="round"
       dangerouslySetInnerHTML={{ __html: ICON[name] ?? "" }}
     />
+  );
+}
+
+/** The two map apps: a pin in each one's colour, with its initial. */
+function MapMark({ kind }: { kind: "naver" | "kakao" }) {
+  const naver = kind === "naver";
+  return (
+    <svg aria-hidden="true" width={22} height={22} viewBox="0 0 24 24">
+      <path
+        d="M12 2C7.86 2 4.5 5.24 4.5 9.25c0 5.1 6.08 11.07 6.92 11.88a.83.83 0 0 0 1.16 0C13.42 20.32 19.5 14.35 19.5 9.25 19.5 5.24 16.14 2 12 2Z"
+        fill={naver ? "#03C75A" : "#FEE500"}
+        stroke={naver ? "none" : "#D8BF00"}
+        strokeWidth={0.8}
+      />
+      <path
+        d={naver ? "M9.2 12.45V6.05h1.6l2.4 3.6v-3.6h1.6v6.4h-1.6l-2.4-3.6v3.6Z" : "M9.05 6.05h1.6v2.55l2.25-2.55h1.95l-2.7 2.95 2.85 3.45h-1.95l-1.95-2.45-.45.5v1.95h-1.6Z"}
+        fill={naver ? "#FFFFFF" : "#3C1E1E"}
+      />
+    </svg>
+  );
+}
+
+/** Where a rehearsal is: the room by its studio's full name, and the studio on Naver Map and Kakao Map. */
+function Place({ room, small = false }: { room: Room; small?: boolean }) {
+  const knob = { width: 38, height: 38, flexShrink: 0, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" } as const;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: small ? 14 : 16, color: small ? "var(--sub)" : "var(--ink)" }}>
+        {room.name}
+      </span>
+      <a href={naverMap(room.studio)} target="_blank" rel="noreferrer" aria-label="네이버 지도" className="ups press t" style={knob}>
+        <MapMark kind="naver" />
+      </a>
+      <a href={kakaoMap(room.studio)} target="_blank" rel="noreferrer" aria-label="카카오맵" className="ups press t" style={knob}>
+        <MapMark kind="kakao" />
+      </a>
+    </div>
   );
 }
 
@@ -948,7 +985,7 @@ function Schedule({
 
   // rows that just dropped out of the list stay mounted while they fold away;
   // the ones there when the screen opens arrive with it, later ones open their own space
-  const where = (d: string) => [...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ");
+  const where = (d: string) => [...new Set(openRooms(d).map((r) => STUDIOS[r.studio]))].join(" · ");
   const liveKey = cands.map((d) => `${d} ${where(d)}`).join(",");
   const [rows, setRows] = useState(() => cands.map((d) => ({ d, where: where(d), leaving: false, fresh: false })));
   const [seenKey, setSeenKey] = useState(liveKey);
@@ -1085,7 +1122,8 @@ function Schedule({
         <div className={`fold rise ${liveNext ? "open" : ""}`} style={{ "--i": 1 } as React.CSSProperties} aria-hidden={!liveNext}>
           <div style={{ overflow: "hidden", minHeight: 0 }}>
         {next && (
-          <div className="up t card" style={{ margin: "10px 20px 22px", padding: "18px 16px 18px 20px", borderRadius: 22, display: "flex", alignItems: "center" }}>
+          <div className="up t card" style={{ margin: "10px 20px 22px", padding: "18px 16px 16px 20px", borderRadius: 22, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center" }}>
             <Btn type="button" className="cardbtn" onClick={later(() => openDay(next.day))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, textAlign: "left" }}>
               <span style={{ fontSize: 12, color: "var(--meta)", display: "flex", alignItems: "center", gap: 9 }}>
                 다음 합주
@@ -1094,11 +1132,12 @@ function Schedule({
                 </span>
               </span>
               <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: -0.2, marginTop: 2 }}>{fmt(next.day, true)} 19:00</span>
-              <span style={{ fontSize: 14, color: "var(--sub)" }}>{nextRoom?.name}</span>
             </Btn>
             <Btn type="button" aria-label="단톡방에 공유" onClick={() => share(next.day)} className="ups press t" style={{ width: 44, height: 44, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="share" size={20} />
             </Btn>
+            </div>
+            {nextRoom && <Place room={nextRoom} small />}
           </div>
         )}
           </div>
@@ -1237,9 +1276,9 @@ function Schedule({
               className={`ups press t ${leaving ? "leave" : fresh ? "row-in" : ""}`}
               style={{ height: 64, flexShrink: 0, marginBottom: 14, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}
             >
-              <span style={{ display: "flex", flexDirection: "column", gap: 1, marginRight: "auto" }}>
+              <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
                 <span style={{ fontSize: 16, fontWeight: 500 }}>{fmt(d, false)}</span>
-                <span style={{ fontSize: 13, color: "var(--meta)" }}>{where}</span>
+                <span style={{ fontSize: 13, color: "var(--meta)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{where}</span>
               </span>
               <span style={{ color: "var(--faint)", display: "flex" }}>
                 <Icon name="fwd" size={18} sw={2} />
@@ -1279,9 +1318,10 @@ function Schedule({
                 <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 6 }}>
                   <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.2 }}>{fmt(day, true)}</div>
                   <div style={{ fontSize: 14, color: "var(--sub)" }}>
-                    19:00–21:00 · {isConf ? `${confRoom?.name ?? ""} 확정` : out.length === 0 ? `${data.members.length}명 모두 가능` : `${out.join(", ")} 불가`}
+                    19:00–21:00 · {isConf ? "확정" : out.length === 0 ? `${data.members.length}명 모두 가능` : `${out.join(", ")} 불가`}
                   </div>
                 </div>
+                {isConf && confRoom && <Place room={confRoom} />}
                 {!isConf && (
                   <div style={{ display: "flex", flexDirection: "column", paddingBottom: 4 }}>
                     {!me.is_leader && dayRooms.length === 0 && <div style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", fontSize: 15, color: "var(--meta)" }}>빈 방이 없어요</div>}
