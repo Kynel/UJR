@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { ROOMS, STUDIOS, STUDIO_SHORT, bookUrl } from "@/lib/rooms";
 
 type Member = { id: string; name: string; icon: string; is_leader: boolean };
@@ -22,26 +23,37 @@ const INSTRUMENTS: [string, string][] = [
   ["drum", "드럼"],
   ["keys", "키보드"],
 ];
-/* Icons: Lucide (ISC License) */
+/* Icons: Phosphor duotone (MIT License); the guitar, bass and drum are drawn for this app on the same grid. */
 const ICON: Record<string, string> = {
-  mic: '<path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12"/><path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2s-2.775-3.369-1.5-4.5"/><circle cx="16" cy="7" r="5"/>',
+  mic:
+    '<path d="M9.47 9.71l0 0L2.77 18.84a0.75 0.75 0 0 0 0.07 0.97l1.34 1.34a0.75 0.75 0 0 0 0.97 0.07L14.3 14.53l0 0A6 6 0 0 1 9.47 9.71Z" fill="currentColor" stroke="none" opacity=".2"/><circle cx="15.38" cy="8.63" r="6"/><path d="M19.62 12.87L11.13 4.38M8.63 15.38L9.38 14.63M9.47 9.7L2.77 18.84a0.75 0.75 0 0 0 0.07 0.97l1.34 1.34a0.75 0.75 0 0 0 0.97 0.07L14.3 14.53"/>',
   guitar:
-    '<path d="m11.9 12.1 4.514-4.514"/><path d="M20.1 2.3a1 1 0 0 0-1.4 0l-1.114 1.114A2 2 0 0 0 17 4.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 17.828 7h1.344a2 2 0 0 0 1.414-.586L21.7 5.3a1 1 0 0 0 0-1.4z"/><path d="m6 16 2 2"/><path d="M8.23 9.85A3 3 0 0 1 11 8a5 5 0 0 1 5 5 3 3 0 0 1-1.85 2.77l-.92.38A2 2 0 0 0 12 18a4 4 0 0 1-4 4 6 6 0 0 1-6-6 4 4 0 0 1 4-4 2 2 0 0 0 1.85-1.23z"/>',
-  bass: '<path d="m12.172 11.828 4.242-4.242"/><path d="M16.414 7.586A2 2 0 0 0 17 6.172V5a2 2 0 0 1 1.177-1.823L20.59 2.09a1 1 0 0 1 1.32 1.32l-1.088 2.412A2 2 0 0 1 19 7h-1a2 2 0 0 0-1.586.586"/><path d="m6 16 2 2"/><path d="M8.23 9.85a3 3 0 0 1 1.28-1.454 1 1 0 0 1 1.496.815 4 4 0 0 0 3.783 3.783 1 1 0 0 1 .815 1.496 3 3 0 0 1-1.454 1.28l-.92.38A2 2 0 0 0 12 18a4 4 0 0 1-4 4 6 6 0 0 1-6-6 4 4 0 0 1 4-4 2 2 0 0 0 1.85-1.23z"/>',
-  drum: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="9" rx="10" ry="5"/><path d="M7 13.4v7.9"/><path d="M12 14v8"/><path d="M17 13.4v7.9"/><path d="M2 9v8a10 5 0 0 0 20 0V9"/>',
-  keys: '<path d="M10 13v4"/><path d="M14 13v4"/><path d="M18 13v4"/><path d="M2 13h20"/><path d="M22 11.5A3.5 3.5 0 0 0 18.5 8a3.52 3.52 0 0 1-3.173-2A7 7 0 0 0 2 9v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2z"/><path d="M6 13v4"/>',
-  edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
-  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
-  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
-  back: '<path d="m15 18-6-6 6-6"/>',
-  fwd: '<path d="m9 18 6-6-6-6"/>',
-  share: '<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>',
-  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    '<path d="M11.14 13.33C11.59 13.8 11.92 14.51 12.58 14.71C13.39 14.94 14.5 14.11 15.08 14.77C15.21 14.9 15.28 15.08 15.3 15.25C15.34 15.77 14.95 16.02 14.55 16.24C13.78 16.63 13.03 16.92 12.48 17.62C12.21 17.95 11.99 18.34 11.85 18.74C11.63 19.36 11.56 20.07 11.12 20.59C10.79 20.97 10.34 21.28 9.89 21.53C7.83 22.68 5.18 22.25 3.56 20.53C2.03 18.91 1.72 16.43 2.77 14.48C2.99 14.05 3.28 13.61 3.65 13.29C4.15 12.86 4.88 12.8 5.48 12.56C6.09 12.34 6.59 11.95 7.06 11.51C7.43 11.15 7.77 10.75 8.12 10.38C8.61 9.85 9.1 9.36 9.59 8.84C9.95 8.47 10.29 7.96 10.88 8.08C11.35 8.18 11.65 8.71 11.48 9.17C11.21 9.92 10.26 11.08 10.18 11.81C10.11 12.51 10.72 12.89 11.14 13.33Z" fill="currentColor" fill-opacity=".2"/><path d="M18.28 6.81C17.86 6.82 17.56 6.38 17.69 5.98C17.86 5.51 18.36 4.68 18.6 4.19C18.87 3.66 19.26 2.76 19.58 2.29C19.81 1.96 20.18 1.76 20.59 1.75C21.43 1.74 22.05 2.62 21.77 3.41C21.62 3.81 21.26 4.09 20.97 4.37C20.4 4.95 19.83 5.52 19.25 6.09C18.98 6.37 18.69 6.8 18.28 6.81Z" fill="currentColor" fill-opacity=".2"/><path d="M18.03 6.44L9.96 14.51M6.99 15.4L9.07 17.48M4.93 17.48L6.99 19.54"/>',
+  bass:
+    '<path d="M14.08 14.72C13.67 15.15 13.4 15.85 12.88 16.15C12.3 16.5 11.6 15.98 11.14 16.54C11.02 16.67 10.96 16.84 10.95 17.01C10.92 17.68 11.6 17.77 12.07 18.02C12.45 18.21 12.77 18.48 13.03 18.81C13.58 19.48 13.71 20.51 14.24 21.05C16 22.77 18.98 22.6 20.62 20.81C21.84 19.45 22.12 17.45 21.31 15.81C21.13 15.45 20.91 15.08 20.62 14.8C20.17 14.38 19.51 14.26 18.98 13.99C18.41 13.7 17.93 13.24 17.47 12.81C16.77 12.17 16.2 11.39 15.6 10.67C15.32 10.33 15.03 9.92 14.53 10.03C14.07 10.13 13.79 10.58 13.92 11.03C14.1 11.7 14.93 12.7 14.97 13.37C15.02 13.99 14.47 14.32 14.08 14.72Z" fill="currentColor" fill-opacity=".2"/><path d="M6.72 7.8C6.88 7.74 7.01 7.63 7.1 7.48C7.36 7.03 7.01 6.64 6.77 6.28C6.02 5.15 5.27 4.02 4.51 2.9C4.13 2.33 3.69 1.89 2.96 2.16C2.31 2.4 2 3.21 2.35 3.81C2.58 4.2 2.99 4.53 3.31 4.86C3.96 5.52 4.6 6.19 5.25 6.86C5.62 7.24 6.11 8.01 6.72 7.8Z" fill="currentColor" fill-opacity=".2"/><path d="M6.74 7.38L15.73 16.37M6.11 5L7.37 3.74M4.36 2.99L5.62 1.73M18.67 17.35L16.72 19.3"/>',
+  drum:
+    '<path d="M3.09 10.91v6.89a8.91 4.05 0 0 0 17.82 0v-6.88a8.91 4.05 0 0 1-17.82 0Z" fill="currentColor" stroke="none" opacity=".2"/><ellipse cx="12" cy="10.91" rx="8.91" ry="4.05"/><path d="M3.09 10.91v6.89a8.91 4.05 0 0 0 17.82 0v-6.88M7.55 16.38v2.43M12 17.19v2.43M16.46 16.38v2.43M4.31 2l6.07 7.29M19.7 2l-6.07 7.29"/>',
+  keys:
+    '<path d="M6.54 3.42v8.97a1.17 1.17 0 0 0 1.17 1.17h1.56a1.17 1.17 0 0 0 1.17-1.17V3.42M13.56 3.42v8.97a1.17 1.17 0 0 0 1.17 1.17h1.56a1.17 1.17 0 0 0 1.17-1.17V3.42" fill="currentColor" fill-opacity=".2"/><rect x="3.42" y="3.42" width="17.16" height="17.16" rx="2.15"/><path d="M8.88 20.58v-7.02M15.12 20.58v-7.02"/>',
+  edit:
+    '<path d="M17.63 11.63L12.38 6.38l2.78-2.78a0.75 0.75 0 0 1 1.06 0L20.41 7.78a0.75 0.75 0 0 1 0 1.06Z" fill="currentColor" stroke="none" opacity=".2"/><path d="M8.31 20.63H4.13a0.75 0.75 0 0 1-0.75-0.75V15.69a0.75 0.75 0 0 1 0.22-0.53L15.16 3.59a0.75 0.75 0 0 1 1.06 0L20.41 7.78a0.75 0.75 0 0 1 0 1.06L8.84 20.41A0.75 0.75 0 0 1 8.31 20.63ZM12.38 6.38L17.63 11.63"/>',
+  users:
+    '<circle cx="8.16" cy="10.26" r="4.53" fill="currentColor" stroke="none" opacity=".2"/><circle cx="8.16" cy="10.26" r="4.53"/><path d="M1.73 18.28a7.67 7.67 0 0 1 12.86 0M15.84 14.79a7.67 7.67 0 0 1 6.43 3.49M14.15 6.05A4.53 4.53 0 1 1 15.84 14.79"/>',
+  plus:
+    '<path d="M4.49 12L19.51 12M12 4.49L12 19.51"/>',
+  back:
+    '<path d="M14.83 18.38L8.46 12L14.83 5.63"/>',
+  fwd:
+    '<path d="M9.17 5.63L15.54 12L9.17 18.38"/>',
+  share:
+    '<path d="M6 9.75h12a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5v-7.5a1.5 1.5 0 0 1 1.5-1.5Z" fill="currentColor" stroke="none" opacity=".2"/><path d="M16.5 9.75h1.5a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5v-7.5a1.5 1.5 0 0 1 1.5-1.5h1.5M8.25 6l3.75-3.75l3.75 3.75M12 2.25v10.5"/>',
+  refresh:
+    '<path d="M15.75 9L20.25 9L20.25 4.5M20.25 9L17.6 6.35A8.25 8.25 0 0 0 6 6.28M8.25 15L3.75 15L3.75 19.5M3.75 15l2.65 2.65A8.25 8.25 0 0 0 18 17.72"/>',
   filter:
-    '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
+    '<circle cx="15.75" cy="16.5" r="2.25" fill="currentColor" stroke="none" opacity=".2"/><circle cx="9.75" cy="7.5" r="2.25" fill="currentColor" stroke="none" opacity=".2"/><circle cx="9.75" cy="7.5" r="2.25"/><circle cx="15.75" cy="16.5" r="2.25"/><path d="M12 7.5L20.25 7.5M3.75 7.5L7.5 7.5M18 16.5L20.25 16.5M3.75 16.5L13.5 16.5"/>',
 };
 
-function Icon({ name, size = 22, sw = 1.8, spin = false }: { name: string; size?: number; sw?: number; spin?: boolean }) {
+function Icon({ name, size = 22, sw = 1.8 }: { name: string; size?: number; sw?: number }) {
   return (
     <svg
       aria-hidden="true"
@@ -53,7 +65,6 @@ function Icon({ name, size = 22, sw = 1.8, spin = false }: { name: string; size?
       strokeWidth={sw}
       strokeLinecap="round"
       strokeLinejoin="round"
-      style={spin ? { animation: "spin 0.6s linear infinite" } : undefined}
       dangerouslySetInnerHTML={{ __html: ICON[name] ?? "" }}
     />
   );
@@ -102,6 +113,61 @@ const later = (fn: () => void) => () => {
   setTimeout(fn, 120);
 };
 
+/* ---------- motion ---------- */
+const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Swap screens: the old one fades away as a picture while the new one arrives (see ::view-transition in globals.css). */
+function swap(fn: () => void) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+  if (!doc.startViewTransition) return fn();
+  const root = document.documentElement;
+  root.style.setProperty("--lead", "90ms"); // the new screen waits for the old one to clear
+  const clear = () => root.style.removeProperty("--lead");
+  doc.startViewTransition(() => flushSync(fn)).finished.then(clear, clear);
+}
+
+/** Resistance past an edge: follows the finger less and less, never further than `max`. */
+const rubber = (x: number, max = 56) => (x * 0.55 * max) / (max + x * 0.55);
+
+const STIFF = 22; // rad/s; the sheet's spring is critically damped, so it never bounces
+/**
+ * Move the sheet from `from` px to `to` px below its resting place, starting at `v` px/s, as one compositor
+ * animation. The scrim's opacity is tied to the same positions, so it always shows how open the sheet is.
+ */
+function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number, to: number, v = 0) {
+  const h = sheet.offsetHeight;
+  const leaving = to > h; // on the way out it only has to get out of sight, not settle
+  const x0 = from - to;
+  const ys: number[] = [];
+  for (let i = 0; i <= 90; i++) {
+    const t = i / 60;
+    const x = (x0 + (v + STIFF * x0) * t) * Math.exp(-STIFF * t);
+    ys.push(to + x);
+    if (leaving ? to + x >= h : i > 2 && Math.abs(x) < 0.5 && Math.abs(v * t) * Math.exp(-STIFF * t) < 0.5) break;
+  }
+  if (!leaving) ys.push(to);
+  const o = { duration: reduced() ? 1 : (ys.length - 1) * (1000 / 60), fill: leaving ? ("forwards" as const) : ("none" as const) };
+  for (const el of [sheet, scrim]) el?.getAnimations().forEach((a) => a.cancel());
+  scrim?.animate(ys.map((y) => ({ opacity: 1 - Math.min(1, Math.max(0, y / h)) })), o);
+  return sheet.animate(ys.map((y) => ({ transform: `translateY(${y}px)` })), o);
+}
+const sheetY = (el: HTMLElement) => new DOMMatrix(getComputedStyle(el).transform).m42;
+
+const GAP = 24; // px between two month pages
+/** Where the calendar track sits when month `i` of `n` is showing, plus `x` px of finger travel. */
+const pageX = (i: number, n: number, x = 0) => `translateX(calc(${-i} * (100% + ${GAP}px) / ${n} + ${x}px))`;
+
+/** The refresh icon: turns at a steady pace while busy, then finishes its turn and slows to a stop. */
+function Spinner({ on, children }: { on: boolean; children: React.ReactNode }) {
+  const [phase, setPhase] = useState<"" | "run" | "stop">("");
+  if (on && phase !== "run") setPhase("run");
+  return (
+    <span className={`spinner ${phase}`} onAnimationIteration={() => !on && setPhase("stop")} onAnimationEnd={() => !on && setPhase("")}>
+      {children}
+    </span>
+  );
+}
+
 async function api(path: string, method = "GET", body?: unknown) {
   const res = await fetch(path, {
     method,
@@ -130,25 +196,105 @@ const store = {
   },
 };
 
+/* ---------- shared state ----------
+   Kept outside React so the copy saved on the last visit can be shown on the very first paint,
+   before the server has answered. */
+const SAVED = "ujr.state.1";
+const readState = (text: string | null): State | null => {
+  try {
+    const v = text ? (JSON.parse(text) as State) : null;
+    return v && typeof v.today === "string" && [v.members, v.availability, v.slots, v.rehearsals].every(Array.isArray) ? v : null;
+  } catch {
+    return null;
+  }
+};
+const live = {
+  state: null as State | null,
+  text: "", // the server answer `state` came from; "" once something was changed on this device
+  subs: new Set<() => void>(),
+  put(next: State | null, text = "") {
+    live.state = next;
+    live.text = text;
+    live.subs.forEach((f) => f());
+  },
+};
+if (typeof window !== "undefined") {
+  try {
+    live.state = readState(localStorage.getItem(SAVED));
+  } catch {}
+}
+const subscribe = (f: () => void) => {
+  live.subs.add(f);
+  return () => {
+    live.subs.delete(f);
+  };
+};
+const setData: React.Dispatch<React.SetStateAction<State | null>> = (next) => live.put(typeof next === "function" ? next(live.state) : next);
+
+let epoch = 0; // moves whenever a save starts or ends: a read that overlapped one may be out of date
+let writing: Promise<unknown> = Promise.resolve();
+/** Save something. Reads wait for it, so a refresh can never put back what was just changed. */
+function save<T>(send: () => Promise<T>) {
+  epoch++;
+  const sent = send();
+  const done = sent.then(
+    () => epoch++,
+    () => epoch++,
+  );
+  writing = Promise.all([writing, done]);
+  return sent;
+}
+
+/** The current state as the server sent it. The page starts this request before any script has loaded. */
+async function fetchState() {
+  const w = window as { __state?: Promise<string | null> };
+  const early = w.__state;
+  w.__state = undefined;
+  const text = (early && (await early)) || (await (await fetch("/api/state", { cache: "no-store" })).text());
+  const next = readState(text);
+  if (!next) throw new Error("불러오지 못했어요");
+  return { next, text };
+}
+
 export default function App() {
-  const [data, setData] = useState<State | null>(null);
+  const data = useSyncExternalStore(
+    subscribe,
+    () => live.state,
+    () => null,
+  );
   const [meId, setMeId] = useState<string | null>(() => store.get<string | null>("ujr.me", null));
   const [screen, setScreen] = useState<"pick" | "new" | "edit" | "main">(() => (store.get<string | null>("ujr.me", null) ? "main" : "pick"));
   const [editId, setEditId] = useState<string | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState({ msg: "", out: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const say = useCallback((msg: string) => {
-    setToast(msg);
+    setToast({ msg, out: false });
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 2400);
+    toastTimer.current = setTimeout(() => {
+      setToast({ msg, out: true }); // leaves with a short fade
+      toastTimer.current = setTimeout(() => setToast({ msg: "", out: false }), 180);
+    }, 2400);
   }, []);
 
   const load = useCallback(async () => {
     try {
-      setData(await api("/api/state"));
+      for (let i = 0; i < 4; i++) {
+        await writing;
+        const at = epoch;
+        const { next, text } = await fetchState();
+        if (at !== epoch) continue; // a save crossed this read: ask again
+        if (text !== live.text) {
+          live.put(next, text);
+          try {
+            localStorage.setItem(SAVED, text);
+          } catch {}
+        }
+        return;
+      }
     } catch (e) {
-      say(e instanceof Error ? e.message : "불러오지 못했어요");
+      // with something already on screen, a refresh that fails is not worth interrupting for
+      if (!live.state) say(e instanceof Error ? e.message : "불러오지 못했어요");
     }
   }, [say]);
 
@@ -162,12 +308,20 @@ export default function App() {
       if (el?.closest?.("button,a") && !el.matches(".hx input")) haptic();
     };
     document.addEventListener("click", onDown, true);
-    // keep the pressed look for a moment even on a quick tap
-    const onPress = (e: Event) => {
+    // pressed for as long as the finger is down, and never shorter than a beat; a touch that turns into a scroll lets go at once
+    const onPress = (e: PointerEvent) => {
       const el = (e.target as Element | null)?.closest?.("button,a");
       if (!el) return;
       el.classList.add("pressed");
-      setTimeout(() => el.classList.remove("pressed"), 220);
+      const t0 = performance.now();
+      const end = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener("pointerup", end, true);
+        document.removeEventListener("pointercancel", end, true);
+        setTimeout(() => el.classList.remove("pressed"), ev.type === "pointercancel" ? 0 : Math.max(0, 200 - (performance.now() - t0)));
+      };
+      document.addEventListener("pointerup", end, true);
+      document.addEventListener("pointercancel", end, true);
     };
     document.addEventListener("pointerdown", onPress, true);
     return () => {
@@ -188,6 +342,7 @@ export default function App() {
     setMeId(id);
     setScreen("main");
   };
+  const go = (s: typeof screen) => swap(() => setScreen(s));
 
   return (
     <div style={{ height: "100dvh", display: "flex", justifyContent: "center", background: "var(--bg)" }}>
@@ -206,39 +361,40 @@ export default function App() {
         {!data ? null : view === "pick" ? (
           <Screen key="pick"><Picker
             members={data.members}
-            onPick={enter}
-            onNew={() => setScreen("new")}
-            onEdit={(id) => {
+            meId={meId}
+            onPick={(id) => swap(() => enter(id))}
+            onNew={() => go("new")}
+            onEdit={(id) => swap(() => {
               setEditId(id);
               setScreen("edit");
-            }}
+            })}
           /></Screen>
         ) : view === "edit" && data.members.some((m) => m.id === editId) ? (
           <Screen key="edit"><NewProfile
             member={data.members.find((m) => m.id === editId)}
-            onBack={() => setScreen("pick")}
-            onDone={(m) => {
+            onBack={() => go("pick")}
+            onDone={(m) => swap(() => {
               setData((d) => (d ? { ...d, members: d.members.map((x) => (x.id === m.id ? m : x)) } : d));
               setScreen("pick");
-            }}
+            })}
             say={say}
           /></Screen>
         ) : view === "new" ? (
           <Screen key="new"><NewProfile
-            onBack={() => setScreen("pick")}
-            onDone={async (m) => {
+            onBack={() => go("pick")}
+            onDone={(m) => swap(() => {
               setData((d) => (d ? { ...d, members: [...d.members, m] } : d));
               enter(m.id);
-            }}
+            })}
             say={say}
           /></Screen>
         ) : me ? (
-          <Screen key="main"><Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={() => setScreen("pick")} /></Screen>
+          <Screen key="main"><Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={() => go("pick")} /></Screen>
         ) : null}
-        {toast && (
+        {toast.msg && (
           <div
             role="status"
-            className="up pop"
+            className={`up toast ${toast.out ? "out" : ""}`}
             style={{
               position: "absolute",
               left: 24,
@@ -251,7 +407,7 @@ export default function App() {
               zIndex: 20,
             }}
           >
-            {toast}
+            {toast.msg}
           </div>
         )}
       </div>
@@ -261,20 +417,21 @@ export default function App() {
 
 function Screen({ children }: { children: React.ReactNode }) {
   return (
-    <div className="screen" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
       {children}
     </div>
   );
 }
 
 /* ---------- 1. profile picker ---------- */
-function Picker({ members, onPick, onNew, onEdit }: { members: Member[]; onPick: (id: string) => void; onNew: () => void; onEdit: (id: string) => void }) {
+function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; meId: string | null; onPick: (id: string) => void; onNew: () => void; onEdit: (id: string) => void }) {
   const [editing, setEditing] = useState(false);
+  const [hero, setHero] = useState(meId); // whose icon travels to (or came back from) the schedule header
   return (
     <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "96px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+      <div className="rise" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.8 }}>UJR</div>
+          <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.1 }}>UJR</div>
           <div style={{ fontSize: 16, color: "var(--sub)" }}>{editing ? "누구를 수정할까요?" : "누가 들어오나요?"}</div>
         </div>
         {members.length > 0 && (
@@ -283,11 +440,22 @@ function Picker({ members, onPick, onNew, onEdit }: { members: Member[]; onPick:
           </Btn>
         )}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" }}>
+      {/* with an icon travelling in from the schedule, the grid only fades: the icon has to land exactly where it will sit */}
+      <div className="rise" style={{ "--i": 1, "--rise": hero ? "0px" : undefined, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" } as React.CSSProperties}>
         {members.map((m) => (
-          <Btn key={m.id} type="button" onClick={later(() => (editing ? onEdit(m.id) : onPick(m.id)))} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <Btn
+            key={m.id}
+            type="button"
+            onClick={() => {
+              if (!editing) setHero(m.id);
+              later(() => (editing ? onEdit(m.id) : onPick(m.id)))();
+            }}
+            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}
+          >
             <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <Icon name={m.icon} size={38} sw={1.4} />
+              <span style={{ display: "flex", viewTransitionName: !editing && hero === m.id ? "me" : undefined }}>
+                <Icon name={m.icon} size={38} sw={1.4} />
+              </span>
             </span>
             <span style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
               <span style={{ fontSize: 15, fontWeight: 600 }}>{m.name}</span>
@@ -318,7 +486,7 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      onDone(await api("/api/members", member ? "PATCH" : "POST", { id: member?.id, name, icon }));
+      onDone(await save(() => api("/api/members", member ? "PATCH" : "POST", { id: member?.id, name, icon })));
     } catch (e) {
       say(e instanceof Error ? e.message : "저장하지 못했어요");
       setBusy(false);
@@ -326,11 +494,11 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
   };
   return (
     <div style={{ flex: 1, padding: "16px 24px 40px", display: "flex", flexDirection: "column" }}>
-      <Btn type="button" aria-label="뒤로" onClick={later(onBack)} className="ups press t" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Btn type="button" aria-label="뒤로" onClick={later(onBack)} className="ups press t rise" style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <Icon name="back" size={18} sw={2} />
       </Btn>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 60 }}>
-        <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: -0.7 }}>{member ? "프로필 수정" : "새 프로필"}</div>
+      <div className="rise" style={{ "--i": 1, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 60 } as React.CSSProperties}>
+        <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: -0.1 }}>{member ? "프로필 수정" : "새 프로필"}</div>
         <div style={{ display: "flex", justifyContent: "space-between", padding: "44px 0 40px" }}>
           {INSTRUMENTS.map(([k, label]) => {
             const on = icon === k;
@@ -388,21 +556,33 @@ function Schedule({
 }) {
   const today = data.today;
   const last = addDays(today, RANGE - 1);
-  const [mi, setMi] = useState(0);
+  const [at, setMi] = useState(0);
   const [all, setAll] = useState(false); // leader's view: who picked which day
-  const [dir, setDir] = useState(0); // which way the month last moved, for the slide
-  const swipe = useRef<[number, number] | null>(null);
   const [sheet, setSheet] = useState<"none" | "day" | "filter">("none");
-  const [closing, setClosing] = useState(false);
+  const sheetEl = useRef<HTMLDivElement>(null);
+  const scrimEl = useRef<HTMLButtonElement>(null);
+  const closing = useRef(false);
+  const afterClose = useRef<(() => void)[]>([]);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
-  const closeSheet = (after?: () => void) => {
-    setClosing(true);
-    setTimeout(() => {
+  // the sheet leaves on the same spring it arrived on, starting from wherever it is and at the finger's speed
+  const closeSheet = (after?: () => void, v = 0) => {
+    const el = sheetEl.current;
+    if (after) afterClose.current.push(after);
+    if (closing.current) return; // already on its way out
+    const done = () => {
+      closing.current = false;
       setSheet("none");
-      setClosing(false);
-      after?.();
-    }, 260);
+      afterClose.current.splice(0).forEach((f) => f());
+    };
+    if (!el) return done();
+    closing.current = true;
+    // aim a little below the screen: it is still moving when it goes out of sight, and nothing waits for a tail
+    springSheet(el, scrimEl.current, sheetY(el), el.offsetHeight + 40, v).finished.then(done, done);
   };
+  useLayoutEffect(() => {
+    const el = sheetEl.current;
+    if (sheet !== "none" && el) springSheet(el, scrimEl.current, el.offsetHeight, 0);
+  }, [sheet]);
   const [day, setDay] = useState(today);
   const [room, setRoom] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
@@ -438,57 +618,104 @@ function Schedule({
     }
     return out;
   }, [today]);
-  const [year, month] = months[Math.min(mi, months.length - 1)];
-  const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
-  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-
+  const mi = Math.min(at, months.length - 1);
   const go = (n: number) => {
     const next = mi + n;
     if (next < 0 || next >= months.length) return;
-    setDir(n);
     setMi(next);
   };
-  // drag the sheet down to close it
-  const sheetEl = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ y: number; t: number; dy: number } | null>(null);
+  // the sheet follows the finger: down to close it, a little way up against resistance
+  const drag = useRef<{ y: number; y0: number; on: boolean; pts: [number, number][] } | null>(null);
   const onSheetStart = (e: React.TouchEvent) => {
     const el = sheetEl.current;
-    drag.current = el && !closing && e.touches.length === 1 && el.scrollTop <= 0 ? { y: e.touches[0].clientY, t: Date.now(), dy: 0 } : null;
+    const scrim = scrimEl.current;
+    drag.current = null;
+    if (!el || !scrim || closing.current || e.touches.length !== 1 || el.scrollTop > 0) return;
+    const y0 = sheetY(el);
+    if (y0 > 0.5) {
+      // caught while it is still on its way up: it stops under the finger
+      for (const x of [el, scrim]) x.getAnimations().forEach((a) => a.cancel());
+      el.style.transform = `translateY(${y0}px)`;
+      scrim.style.opacity = String(1 - y0 / el.offsetHeight);
+    }
+    drag.current = { y: e.touches[0].clientY - y0, y0, on: false, pts: [[e.timeStamp, y0]] };
   };
   const onSheetMove = (e: React.TouchEvent) => {
     const d = drag.current;
     const el = sheetEl.current;
-    if (!d || !el) return;
-    d.dy = Math.max(0, e.touches[0].clientY - d.y);
-    el.style.transition = "none";
-    el.style.transform = d.dy > 4 ? `translateY(${d.dy}px)` : "";
+    const scrim = scrimEl.current;
+    if (!d || !el || !scrim) return;
+    let y = e.touches[0].clientY - d.y;
+    if (!d.on && Math.abs(y - d.y0) <= 4) return;
+    d.on = true;
+    if (y < 0) y = el.scrollHeight > el.clientHeight ? 0 : -rubber(-y);
+    d.pts.push([e.timeStamp, y]);
+    if (d.pts.length > 5) d.pts.shift();
+    el.style.transform = `translateY(${y}px)`;
+    scrim.style.opacity = String(1 - Math.max(0, y) / el.offsetHeight);
   };
   const onSheetEnd = () => {
     const d = drag.current;
     const el = sheetEl.current;
+    const scrim = scrimEl.current;
     drag.current = null;
-    if (!d || !el || d.dy <= 4) return;
-    const fast = d.dy / Math.max(1, Date.now() - d.t) > 0.5;
-    if (d.dy > 90 || (fast && d.dy > 30)) {
+    if (!d || !el || !scrim || (!d.on && d.y0 <= 0.5)) return;
+    const [t0, ya] = d.pts[0];
+    const [t1, y1] = d.pts[d.pts.length - 1];
+    const v = t1 > t0 ? ((y1 - ya) / (t1 - t0)) * 1000 : 0; // px/s over the last few moves
+    const dy = y1 - d.y0;
+    if ((dy > 90 && v > -100) || (v > 500 && dy > 30)) {
       haptic();
-      closeSheet();
-    } else {
-      el.style.transition = "transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)";
-      el.style.transform = "";
-    }
+      closeSheet(undefined, v);
+    } else springSheet(el, scrim, y1, 0, v);
+    el.style.transform = "";
+    scrim.style.opacity = "";
   };
+  // the months sit side by side on one track, and the track follows the finger
+  const track = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ x: number; y: number; lock: 0 | 1 | 2; from: number; pts: [number, number][] } | null>(null);
   const onSwipeStart = (e: React.TouchEvent) => {
-    swipe.current = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null;
+    pan.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, lock: 0, from: 0, pts: [] } : null;
   };
-  const onSwipeEnd = (e: React.TouchEvent) => {
-    const from = swipe.current;
-    swipe.current = null;
-    if (!from) return;
-    const dx = e.changedTouches[0].clientX - from[0];
-    const dy = e.changedTouches[0].clientY - from[1];
-    if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    haptic();
-    go(dx < 0 ? 1 : -1);
+  const onSwipeMove = (e: React.TouchEvent) => {
+    const p = pan.current;
+    const el = track.current;
+    if (!p || !el) return;
+    const dx = e.touches[0].clientX - p.x;
+    const dy = e.touches[0].clientY - p.y;
+    if (p.lock === 0) {
+      if (Math.hypot(dx, dy) < 10) return;
+      p.lock = Math.abs(dx) >= Math.abs(dy) * 1.5 ? 1 : 2; // sideways moves the months, anything else is a scroll
+      if (p.lock !== 1) return;
+      // caught while it is still sliding to a month: it carries on from where it is
+      p.from = new DOMMatrix(getComputedStyle(el).transform).m41 + (mi * (el.offsetWidth + GAP)) / months.length - dx;
+      el.style.transition = "none";
+    }
+    if (p.lock !== 1) return;
+    const to = p.from + dx;
+    const edge = (mi === 0 && to > 0) || (mi === months.length - 1 && to < 0);
+    p.pts.push([e.timeStamp, dx]);
+    if (p.pts.length > 5) p.pts.shift();
+    el.style.transform = pageX(mi, months.length, edge ? Math.sign(to) * rubber(Math.abs(to)) : to);
+  };
+  const onSwipeEnd = () => {
+    const p = pan.current;
+    const el = track.current;
+    pan.current = null;
+    if (!p || p.lock !== 1 || !el) return;
+    const [t0, x0] = p.pts[0] ?? [0, 0];
+    const [t1, dx] = p.pts[p.pts.length - 1] ?? [0, 0];
+    const v = t1 > t0 ? (dx - x0) / (t1 - t0) : 0; // px/ms over the last few moves
+    // far enough, or a quick flick the same way
+    const n = Math.abs(dx) >= 44 || (Math.abs(v) > 0.4 && Math.abs(dx) > 12 && v * dx > 0) ? (dx < 0 ? 1 : -1) : 0;
+    const next = Math.min(months.length - 1, Math.max(0, mi + n));
+    // hand the track back to its CSS transition: it eases from under the finger to the page
+    el.style.transition = "";
+    el.style.transform = pageX(next, months.length);
+    if (next !== mi) {
+      haptic();
+      setMi(next);
+    }
   };
 
   const toggle = async (d: string) => {
@@ -501,7 +728,7 @@ function Schedule({
     );
     try {
       // send saves one after another so a quick on-off-on can't arrive out of order
-      const send = saving.current.then(() => api("/api/availability", "POST", { memberId: me.id, day: d, on }));
+      const send = save(() => saving.current.then(() => api("/api/availability", "POST", { memberId: me.id, day: d, on })));
       saving.current = send.catch(() => {});
       await send;
     } catch (e) {
@@ -535,20 +762,22 @@ function Schedule({
     if (isCand(d)) cands.push(d);
   }
 
-  // rows that just dropped out of the list stay mounted while they fold away
-  const [rows, setRows] = useState<{ d: string; where: string; leaving: boolean }[]>([]);
-  const liveKey = cands.join(",");
-  const [seenKey, setSeenKey] = useState("");
+  // rows that just dropped out of the list stay mounted while they fold away;
+  // the ones there when the screen opens arrive with it, later ones open their own space
+  const where = (d: string) => [...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ");
+  const liveKey = cands.map((d) => `${d} ${where(d)}`).join(",");
+  const [rows, setRows] = useState(() => cands.map((d) => ({ d, where: where(d), leaving: false, fresh: false })));
+  const [seenKey, setSeenKey] = useState(liveKey);
   if (liveKey !== seenKey) {
     setSeenKey(liveKey);
-    const where = (d: string) => [...new Set(openRooms(d).map((r) => STUDIO_SHORT[r.studio]))].join(" · ");
     const gone = rows.filter((r) => !cands.includes(r.d)).map((r) => ({ ...r, leaving: true }));
-    setRows([...cands.map((d) => ({ d, where: where(d), leaving: false })), ...gone].sort((a, b) => a.d.localeCompare(b.d)));
+    const stay = cands.map((d) => ({ d, where: where(d), leaving: false, fresh: rows.find((r) => r.d === d && !r.leaving)?.fresh ?? true }));
+    setRows([...stay, ...gone].sort((a, b) => a.d.localeCompare(b.d)));
   }
   const anyLeaving = rows.some((r) => r.leaving);
   useEffect(() => {
     if (!anyLeaving) return;
-    const t = setTimeout(() => setRows((r) => r.filter((x) => !x.leaving)), 320);
+    const t = setTimeout(() => setRows((r) => r.filter((x) => !x.leaving)), 400);
     return () => clearTimeout(t);
   }, [anyLeaving, seenKey]);
 
@@ -586,7 +815,7 @@ function Schedule({
       timer: setTimeout(() => {
         hold.current = null;
         held.current = true;
-        swipe.current = null;
+        pan.current = null;
         haptic();
         openDay(d);
       }, 420),
@@ -612,7 +841,7 @@ function Schedule({
       setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== day), { day, room: chosen }].sort((a, b) => a.day.localeCompare(b.day)) }),
     );
     try {
-      await api("/api/rehearsal", "POST", { memberId: me.id, day, room: pick.id });
+      await save(() => api("/api/rehearsal", "POST", { memberId: me.id, day, room: chosen }));
     } catch (e) {
       say(e instanceof Error ? e.message : "확정하지 못했어요");
       reload();
@@ -621,7 +850,7 @@ function Schedule({
   const cancel = async () => {
     closeSheet(() => setData((s) => s && { ...s, rehearsals: s.rehearsals.filter((r) => r.day !== day) }));
     try {
-      await api("/api/rehearsal", "DELETE", { memberId: me.id, day });
+      await save(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day }));
     } catch (e) {
       say(e instanceof Error ? e.message : "취소하지 못했어요");
       reload();
@@ -634,16 +863,18 @@ function Schedule({
     <>
       <Btn type="button" aria-label="프로필 바꾸기" onClick={later(onProfile)} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
         <span style={{ width: 28, height: 42, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <Icon name={me.icon} size={26} sw={1.5} />
+          <span style={{ display: "flex", viewTransitionName: "me" }}>
+            <Icon name={me.icon} size={26} sw={1.5} />
+          </span>
         </span>
-        <span style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+        <span className="rise" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
           <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: "var(--meta)" }}>UJR</span>
-          <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.3 }}>{me.name}</span>
+          <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.1 }}>{me.name}</span>
         </span>
       </Btn>
 
       <div className="scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 0 calc(14px + env(safe-area-inset-bottom))" }}>
-        <div className={`fold ${liveNext ? "open" : ""}`} aria-hidden={!liveNext}>
+        <div className={`fold rise ${liveNext ? "open" : ""}`} style={{ "--i": 1 } as React.CSSProperties} aria-hidden={!liveNext}>
           <div style={{ overflow: "hidden", minHeight: 0 }}>
         {next && (
           <div className="up t card" style={{ margin: "10px 20px 22px", padding: "18px 16px 18px 20px", borderRadius: 22, display: "flex", alignItems: "center" }}>
@@ -654,7 +885,7 @@ function Schedule({
                   {dday === 0 ? "D-DAY" : `D-${dday}`}
                 </span>
               </span>
-              <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: -0.4, marginTop: 2 }}>{fmt(next.day, true)} 19:00</span>
+              <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: -0.2, marginTop: 2 }}>{fmt(next.day, true)} 19:00</span>
               <span style={{ fontSize: 14, color: "var(--sub)" }}>{nextRoom?.name}</span>
             </Btn>
             <Btn type="button" aria-label="단톡방에 공유" onClick={() => share(next.day)} className="ups press t" style={{ width: 44, height: 44, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -665,10 +896,14 @@ function Schedule({
           </div>
         </div>
 
-        <div style={{ margin: "0 14px 0", display: "flex", flexDirection: "column" }}>
+        <div className="rise" style={{ "--i": 2, margin: "0 14px 0", display: "flex", flexDirection: "column" } as React.CSSProperties}>
           <div style={{ display: "flex", alignItems: "center", padding: "8px 0 12px 8px" }}>
-            <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: -0.4, marginRight: "auto" }}>
-              {year}년 {month + 1}월
+            <div style={{ display: "grid", fontSize: 18, fontWeight: 600, letterSpacing: -0.2, marginRight: "auto" }}>
+              {months.map(([y, m], i) => (
+                <span key={`${y}-${m}`} className={`mtitle ${i === mi ? "on" : ""}`} aria-hidden={i !== mi} style={{ transform: `translateX(${(i - mi) * 12}px)` }}>
+                  {y}년 {m + 1}월
+                </span>
+              ))}
             </div>
             {me.is_leader && (
               <Btn type="button" aria-label="멤버별 되는 날 보기" aria-pressed={all} onClick={() => setAll(!all)} className={`t ${all ? "sel" : "ups press"}`} style={{ ...knob, marginRight: 12, color: all ? "var(--ink)" : "var(--meta)" }}>
@@ -676,7 +911,9 @@ function Schedule({
               </Btn>
             )}
             <Btn type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...knob, marginRight: 12, color: "var(--meta)" }}>
-              <Icon name="refresh" size={17} sw={1.9} spin={spin} />
+              <Spinner on={spin}>
+                <Icon name="refresh" size={17} sw={1.9} />
+              </Spinner>
             </Btn>
             <Btn type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => go(-1)} className="ups press t" style={{ ...knob, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="back" size={17} sw={2} />
@@ -685,13 +922,18 @@ function Schedule({
               <Icon name="fwd" size={17} sw={2} />
             </Btn>
           </div>
-          <div onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} style={{ display: "flex", flexDirection: "column", touchAction: "pan-y", overflow: "hidden", margin: "0 -8px", padding: "0 8px" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", paddingBottom: 4, fontSize: 12, color: "var(--meta)", textAlign: "center" }}>
+          <div onTouchStart={onSwipeStart} onTouchMove={onSwipeMove} onTouchEnd={onSwipeEnd} onTouchCancel={onSwipeEnd} className={all ? "all" : ""} style={{ display: "flex", flexDirection: "column", touchAction: "pan-y", overflow: "hidden", margin: "0 -8px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", padding: "0 8px 4px", fontSize: 12, color: "var(--meta)", textAlign: "center" }}>
             {WD.map((w) => (
               <div key={w}>{w}</div>
             ))}
           </div>
-          <div key={`${year}-${month}`} className={dir > 0 ? "slide-l" : dir < 0 ? "slide-r" : "fade"} style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: "repeat(6, 48px)" }}>
+          <div ref={track} className="track" style={{ width: `calc(${months.length * 100}% + ${(months.length - 1) * GAP}px)`, gap: GAP, transform: pageX(mi, months.length) }}>
+          {months.map(([year, month], pi) => {
+            const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
+            const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+            return (
+          <div key={`${year}-${month}`} inert={pi !== mi} style={{ flex: 1, minWidth: 0, padding: "0 8px", display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: "repeat(6, 48px)" }}>
             {Array.from({ length: first }, (_, i) => (
               <div key={`p${i}`} />
             ))}
@@ -728,8 +970,8 @@ function Schedule({
                   >
                     {i + 1}
                   </span>
-                  {all && inR && (
-                    <span className="fade" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", justifyContent: "center", gap: 2 }}>
+                  {me.is_leader && inR && (
+                    <span className="dots" style={{ "--r": Math.floor((first + i) / 7), position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", justifyContent: "center", gap: 2 } as React.CSSProperties}>
                       {data.members.map((m) => (
                         <span key={m.id} style={{ width: 4, height: 4, borderRadius: "50%", background: avail.get(m.id)?.has(d) ? "var(--ink)" : "#D6D3CC" }} />
                       ))}
@@ -739,9 +981,13 @@ function Schedule({
               );
             })}
           </div>
+            );
+          })}
           </div>
-          {all ? (
-            <div key="all" className="fade" style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
+          </div>
+          <div style={{ display: "grid" }}>
+            {me.is_leader && (
+            <div className="legend" aria-hidden={!all} style={{ opacity: all ? 1 : 0, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
               <span style={{ display: "flex", gap: 2, flexShrink: 0 }}>
                 {data.members.map((m) => (
                   <span key={m.id} style={{ width: 4, height: 4, borderRadius: "50%", background: "var(--ink)" }} />
@@ -749,8 +995,8 @@ function Schedule({
               </span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{data.members.map((m) => m.name).join(" · ")}</span>
             </div>
-          ) : (
-          <div key="mine" className="fade" style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
+            )}
+          <div className="legend" aria-hidden={all} style={{ opacity: all ? 0 : 1, display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
               <span style={{ width: 14, height: 14, borderRadius: "50%", background: "#D9D6CF", boxShadow: "inset 1.5px 1.5px 2px #A9A69F, inset -1.5px -1.5px 2px #FFFFFF" }} />
               내가 되는 날
@@ -763,23 +1009,24 @@ function Schedule({
               <span style={{ color: "var(--faint)", fontSize: 13 }}>12</span>방 없음
             </span>
           </div>
-          )}
+          </div>
         </div>
 
+        <div className="rise" style={{ "--i": 3 } as React.CSSProperties}>
         <div style={{ display: "flex", alignItems: "center", padding: "22px 0 12px 22px" }}>
-          <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.3, marginRight: "auto" }}>합주 가능한 날</div>
+          <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.1, marginRight: "auto" }}>합주 가능한 날</div>
           <Btn type="button" aria-label="필터" onClick={later(() => setSheet("filter"))} className="ups press t" style={{ ...knob, marginRight: 20 }}>
             <Icon name="filter" size={18} />
           </Btn>
         </div>
         <div style={{ display: "flex", flexDirection: "column", padding: "2px 20px 10px" }}>
-          {rows.map(({ d, where, leaving }) => (
+          {rows.map(({ d, where, leaving, fresh }) => (
             <Btn
               key={d}
               type="button"
               disabled={leaving}
               onClick={later(() => openDay(d))}
-              className={`ups press t ${leaving ? "leave" : "pop"}`}
+              className={`ups press t ${leaving ? "leave" : fresh ? "row-in" : ""}`}
               style={{ height: 64, flexShrink: 0, marginBottom: 14, padding: "0 14px 0 18px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}
             >
               <span style={{ display: "flex", flexDirection: "column", gap: 1, marginRight: "auto" }}>
@@ -793,32 +1040,34 @@ function Schedule({
           ))}
           {rows.length === 0 && <div className="fade" style={{ padding: "6px 4px", fontSize: 14, color: "var(--meta)" }}>아직 없어요</div>}
         </div>
+        </div>
       </div>
 
       {sheet !== "none" && (
         <>
           <button
+            ref={scrimEl}
             type="button"
             aria-label="닫기"
             onClick={() => {
               // lifting the finger after a hold lands here; that is not a tap to close
               if (held.current) held.current = false;
               else closeSheet();
-            }} className={`scrim ${closing ? "closing" : ""}`} style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
+            }} className="scrim" style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
           <div
             ref={sheetEl}
             onTouchStart={onSheetStart}
             onTouchMove={onSheetMove}
             onTouchEnd={onSheetEnd}
             onTouchCancel={onSheetEnd}
-            className={`sheet ${closing ? "closing" : ""}`}
+            className="sheet"
             style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "var(--bg)", borderRadius: "28px 28px 0 0", padding: "10px 20px calc(24px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: sheet === "day" ? 14 : 0, maxHeight: "86%", overflowY: "auto", overscrollBehavior: "contain" }}
           >
             <div style={{ alignSelf: "center", width: 36, height: 4, borderRadius: 2, background: "#D9D7D2", flexShrink: 0 }} />
             {sheet === "day" ? (
               <>
                 <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 6 }}>
-                  <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.4 }}>{fmt(day, true)}</div>
+                  <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.2 }}>{fmt(day, true)}</div>
                   <div style={{ fontSize: 14, color: "var(--sub)" }}>
                     19:00–21:00 · {isConf ? `${confRoom?.name ?? ""} 확정` : out.length === 0 ? `${data.members.length}명 모두 가능` : `${out.join(", ")} 불가`}
                   </div>

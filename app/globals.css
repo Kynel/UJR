@@ -6,7 +6,33 @@
   --sub: #5d5b54;
   --meta: #787671;
   --faint: #bbb8b1;
-  --spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+
+  /* ---- motion ---- */
+  --t-press: 130ms; /* a surface sinking under the finger */
+  --t-release: 440ms; /* a surface coming back up (spring) */
+  --t-fade: 180ms; /* colour and opacity only; every exit */
+  --t-move: 380ms; /* anything that travels: screens, month pages, rows, the card */
+  --e-out: cubic-bezier(0.32, 0.72, 0, 1); /* the one decelerate curve: every entrance, every move */
+  --e-in: cubic-bezier(0.4, 0, 1, 1); /* exits */
+  --e-press: cubic-bezier(0.2, 0, 0, 1); /* going down: quick, no bounce */
+  --e-spring: cubic-bezier(0.3, 1.35, 0.5, 1); /* stand-in where linear() is missing; the real spring is set below */
+  --rise: 12px; /* how far arriving content travels */
+  --lead: 0ms; /* wait before a screen's content starts to arrive (set while another screen is leaving) */
+
+  /* shadow colours, and their fully transparent twins so raised and sunken can blend into each other */
+  --sh-lo: #d2d0cb;
+  --sh-hi: #ffffff;
+  --sh-in: #aaa7a0;
+  --sh-lo0: rgb(210 208 203 / 0);
+  --sh-hi0: rgb(255 255 255 / 0);
+  --sh-in0: rgb(170 167 160 / 0);
+}
+
+/* a damped spring (damping ratio 0.6): goes 9 % past the target at 40 % of the time, then settles */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --e-spring: linear(0, 0.047, 0.162, 0.314, 0.477, 0.633, 0.77, 0.883, 0.97, 1.031, 1.069, 1.089, 1.095, 1.09, 1.079, 1.065, 1.049, 1.035, 1.022, 1.011, 1.003, 0.997, 0.993, 0.992, 0.991, 0.991, 0.993, 0.994, 0.995, 0.997, 1);
+  }
 }
 
 html,
@@ -14,7 +40,7 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--ink);
-  font-family: "Inter", "Noto Sans KR", sans-serif;
+  font-family: var(--font-asta), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
@@ -37,21 +63,28 @@ a {
   display: none;
 }
 
-/* raised / pressed surfaces */
+/* ---------- raised / pressed surfaces ----------
+   Every surface carries the same four shadows in the same order (outer dark, outer light, inset dark, inset light).
+   A list with an inset shadow cannot blend with one without, so the pair that is not showing is kept at zero size
+   and zero alpha instead of being left out: that is what lets the depth change continuously instead of snapping. */
 .t {
-  transition: box-shadow 0.26s var(--spring), background-color 0.2s ease, color 0.2s ease;
+  transition:
+    box-shadow var(--t-release) var(--e-spring),
+    background-color var(--t-release) var(--e-spring),
+    color var(--t-fade) ease,
+    opacity var(--t-fade) ease;
 }
 .up {
   background: var(--bg);
-  box-shadow: 6px 6px 14px #d2d0cb, -6px -6px 14px #ffffff;
+  box-shadow: 6px 6px 14px var(--sh-lo), -6px -6px 14px var(--sh-hi), inset 0 0 0 var(--sh-in0), inset 0 0 0 var(--sh-hi0);
 }
 .ups {
   background: var(--bg);
-  box-shadow: 3px 3px 7px #d2d0cb, -3px -3px 7px #ffffff;
+  box-shadow: 3px 3px 7px var(--sh-lo), -3px -3px 7px var(--sh-hi), inset 0 0 0 var(--sh-in0), inset 0 0 0 var(--sh-hi0);
 }
 .in {
   background: var(--bg);
-  box-shadow: inset 2px 2px 3px #aaa7a0, inset -2px -2px 3px #ffffff;
+  box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 2px 2px 3px var(--sh-in), inset -2px -2px 3px var(--sh-hi);
 }
 .sel,
 .ups.press:active,
@@ -61,36 +94,68 @@ button:active > .knob.up,
 button.pressed > .knob.ups,
 button.pressed > .knob.up {
   background: #d9d6cf;
-  box-shadow: inset 2px 2px 3px #aaa7a0, inset -2px -2px 3px #ffffff;
+  box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 2px 2px 3px var(--sh-in), inset -2px -2px 3px var(--sh-hi);
 }
 .conf {
   background: #ffd866;
-  box-shadow: inset 2px 2px 3px #cfa436, inset -2px -2px 3px #fff0b8;
+  box-shadow: 0 0 0 rgb(207 164 54 / 0), 0 0 0 rgb(255 240 184 / 0), inset 2px 2px 3px #cfa436, inset -2px -2px 3px #fff0b8;
+}
+/* a surface that is already sunken goes a little deeper under the finger, so every tap is answered at once */
+button:active > .knob.sel,
+button:active > .knob.in,
+button.pressed > .knob.sel,
+button.pressed > .knob.in,
+button.sel:active,
+button.sel.pressed {
+  background: #cfccc4;
+  box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 3px 3px 5px #9d9a93, inset -2px -2px 3px var(--sh-hi);
+}
+button:active > .knob.conf,
+button.pressed > .knob.conf {
+  background: #f6cd58;
+  box-shadow: 0 0 0 rgb(207 164 54 / 0), 0 0 0 rgb(255 240 184 / 0), inset 3px 3px 5px #c0962b, inset -2px -2px 3px #fff0b8;
 }
 .prim {
   color: #ffffff;
   background-color: #625f58;
   background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.11), rgba(0, 0, 0, 0.11));
-  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.22), inset -1px -1px 2px rgba(0, 0, 0, 0.22),
-    4px 4px 10px #c8c6c0, -5px -5px 12px #ffffff;
+  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.22), inset -1px -1px 2px rgba(0, 0, 0, 0.22), 4px 4px 10px #c8c6c0,
+    -5px -5px 12px #ffffff;
 }
 .prim:active,
 .prim.pressed {
   background-color: #595650;
-  box-shadow: inset 2px 2px 3px #3a3833, inset -2px -2px 3px #7a7770;
+  box-shadow: inset 2px 2px 3px #3a3833, inset -2px -2px 3px #7a7770, 0 0 0 rgb(200 198 192 / 0), 0 0 0 rgb(255 255 255 / 0);
 }
 .prim:disabled {
   opacity: 0.45;
 }
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+/* a card whose main area is the button presses in as a whole */
+.card:has(> .cardbtn:active),
+.card:has(> .cardbtn.pressed) {
+  background: #dfdcd6;
+  box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 3px 3px 5px var(--sh-in), inset -3px -3px 5px var(--sh-hi);
 }
-@keyframes sheet-up {
+/* going down is quick and has no bounce; coming back up is the spring on .t */
+.sel,
+.conf,
+.press:active,
+.press.pressed,
+button:active > .knob,
+button.pressed > .knob,
+.prim:active,
+.prim.pressed,
+.card:has(> .cardbtn:active),
+.card:has(> .cardbtn.pressed) {
+  transition-duration: var(--t-press), var(--t-press), var(--t-fade), var(--t-fade);
+  transition-timing-function: var(--e-press), var(--e-press), ease, ease;
+}
+
+/* ---------- arriving content ---------- */
+@keyframes rise {
   from {
-    transform: translateY(100%);
+    opacity: 0;
+    transform: translateY(var(--rise));
   }
 }
 @keyframes fade-in {
@@ -98,97 +163,235 @@ button.pressed > .knob.up {
     opacity: 0;
   }
 }
-.sheet {
-  animation: sheet-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-.scrim {
-  animation: fade-in 0.25s ease;
-}
-
-/* motion */
-@keyframes sheet-down {
-  to {
-    transform: translateY(100%);
-  }
-}
 @keyframes fade-out {
   to {
     opacity: 0;
   }
 }
-@keyframes screen-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-}
-.sheet.closing {
-  animation: sheet-down 0.26s cubic-bezier(0.5, 0, 0.8, 0.4) forwards;
-}
-.scrim.closing {
-  animation: fade-out 0.26s ease forwards;
-}
-.screen {
-  animation: screen-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1);
+/* the parts of a screen arrive one after another, 40 ms apart */
+.rise {
+  animation: rise var(--t-move) var(--e-out) calc(var(--lead) + var(--i, 0) * 40ms) backwards;
 }
 .fade {
-  animation: fade-in 0.28s ease;
+  animation: fade-in var(--t-fade) ease backwards;
 }
-.pop {
-  animation: pop-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+
+/* ---------- screen change: the old screen fades away, the profile icon travels to its new place ---------- */
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-image-pair(root) {
+  isolation: auto;
+}
+::view-transition-old(root) {
+  animation: vt-out 140ms var(--e-in) both;
+  mix-blend-mode: normal;
+  z-index: 1;
+}
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-group(me) {
+  animation-duration: 440ms;
+  animation-timing-function: var(--e-out);
+  z-index: 2;
+}
+::view-transition-old(me),
+::view-transition-new(me) {
+  animation-duration: 200ms;
+  height: 100%;
+}
+
+/* ---------- bottom sheet (moved by a spring in ui.tsx) ---------- */
+.sheet {
+  /* the sheet's own colour continues below the screen, so pulling it up never opens a gap */
+  box-shadow: 0 60px 0 var(--bg);
+  will-change: transform;
+}
+
+/* ---------- calendar ---------- */
+.track {
+  display: flex;
+  transition: transform var(--t-move) var(--e-out);
+  will-change: transform;
+}
+/* months that are not showing change state without animating */
+.track > [inert] .t {
+  transition: none;
+}
+/* the month name: the old one is gone before the new one is readable, so the two never smear */
+.mtitle {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transition:
+    opacity 100ms ease,
+    transform var(--t-move) var(--e-out);
+}
+.mtitle.on {
+  opacity: 1;
+  transition:
+    opacity 220ms ease 80ms,
+    transform var(--t-move) var(--e-out);
+}
+/* who can come, under each day (the leader's view): they drop in row by row */
+.dots {
+  opacity: 0;
+  transform: translateY(-3px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.all .dots {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 240ms ease calc(var(--r, 0) * 24ms),
+    transform var(--t-move) var(--e-out) calc(var(--r, 0) * 24ms);
+}
+.legend {
+  grid-area: 1 / 1;
+  transition: opacity var(--t-fade) ease;
+}
+
+/* ---------- "다음 합주" card: the space opens, then the card surfaces in it ---------- */
 .fold {
   display: grid;
   grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.42s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.3s ease;
+  transition: grid-template-rows var(--t-move) var(--e-out);
 }
 .fold.open {
   grid-template-rows: 1fr;
+}
+.fold > div {
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 140ms var(--e-in),
+    transform var(--t-fade) var(--e-in);
+}
+.fold.open > div {
   opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+  transform: none;
+  transition:
+    opacity 240ms ease 90ms,
+    transform var(--t-move) var(--e-out) 90ms;
 }
 
-/* a card whose main area is the button presses in as a whole */
-.card:has(> .cardbtn:active),
-.card:has(> .cardbtn.pressed) {
-  background: #dfdcd6;
-  box-shadow: inset 3px 3px 5px #aaa7a0, inset -3px -3px 5px #ffffff;
-}
-
-@keyframes fold-out {
+/* ---------- rows of "합주 가능한 날" ---------- */
+@keyframes row-in {
   from {
-    height: 64px;
-    margin-bottom: 14px;
-    opacity: 1;
+    height: 0;
+    margin-bottom: 0;
   }
-  40% {
-    opacity: 0;
-  }
+}
+@keyframes row-out {
   to {
     height: 0;
     margin-bottom: 0;
-    opacity: 0;
-    transform: scale(0.97);
   }
 }
+/* a new row first opens its space, then appears in it */
+.row-in {
+  overflow: hidden;
+  animation:
+    row-in var(--t-move) var(--e-out),
+    fade-in 220ms ease 110ms backwards;
+}
+/* a row that drops out fades first, then its space closes */
 .leave {
   overflow: hidden;
   pointer-events: none;
-  animation: fold-out 0.32s cubic-bezier(0.4, 0, 0.3, 1) forwards;
+  animation:
+    fade-out 140ms var(--e-in) forwards,
+    row-out 300ms var(--e-out) 90ms forwards;
+}
+
+/* ---------- toast ---------- */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.toast {
+  animation: toast-in var(--t-move) var(--e-out);
+}
+.toast.out {
+  animation: toast-out var(--t-fade) var(--e-in) forwards;
+}
+
+/* ---------- refresh ----------
+   The icon looks the same after half a turn, so it can stop at any half turn: it keeps its speed up to
+   the next one and then takes one more, slowing down, instead of snapping back. */
+@keyframes spin {
+  to {
+    transform: rotate(180deg);
+  }
+}
+@keyframes spin-out {
+  to {
+    transform: rotate(180deg);
+  }
+}
+.spinner {
+  display: flex;
+}
+.spinner.run {
+  animation: spin 450ms linear infinite;
+}
+.spinner.stop {
+  animation: spin-out 900ms cubic-bezier(0.25, 0.5, 0.5, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* keep the short fades; drop travel, bounce and stagger */
+  :root {
+    --rise: 0px;
+    --t-release: 160ms;
+    --t-move: 160ms;
+    --e-spring: ease;
+  }
+  .rise {
+    animation-delay: 0ms;
+  }
+  .track,
+  .mtitle,
+  .mtitle.on,
+  .dots,
+  .all .dots,
+  .fold > div,
+  .fold.open > div {
+    transition-property: opacity;
+    transition-delay: 0ms;
+  }
+  .toast {
+    animation-name: fade-in;
+  }
+  .toast.out {
+    animation-name: fade-out;
+  }
+  .spinner.run,
+  .spinner.stop {
+    animation: fade-in 700ms ease-in-out infinite alternate;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 1ms !important;
+  }
 }
 
 /* invisible native switch over each button: gives the tap its haptic tick on iOS */
@@ -211,29 +414,4 @@ button {
 }
 button:disabled .hx {
   display: none;
-}
-
-/* calendar month sliding in from the side it was swiped from */
-@keyframes slide-l {
-  from {
-    opacity: 0;
-    transform: translateX(36px);
-  }
-}
-@keyframes slide-r {
-  from {
-    opacity: 0;
-    transform: translateX(-36px);
-  }
-}
-.slide-l {
-  animation: slide-l 0.3s cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-.slide-r {
-  animation: slide-r 0.3s cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-
-html,
-body {
-  overscroll-behavior: none;
 }
