@@ -4,7 +4,8 @@
  * only makes one from a 200 page. So a person following the link is sent straight on, and a preview bot gets
  * an empty 404. A browser too old to say it is following a link (no Sec-Fetch-Mode) is sent on by a 404 page.
  */
-const BOT = /bot|crawl|spider|slurp|scrap|facebookexternalhit|preview|embed|whatsapp|yeti|daumoa/i;
+// "bot", but not CUBOT, a phone maker whose phones say their name
+const BOT = /(?<!cu)bot|crawl|spider|slurp|scrap|facebookexternalhit|preview|embed|whatsapp|yeti|daumoa/i;
 
 export function onward(request: Request, to: string | null): Response {
   const ua = request.headers.get("user-agent") ?? "";

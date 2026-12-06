@@ -342,6 +342,14 @@ const speed = (pts: [number, number][], now: number) => {
 const rubber = (x: number, max = 56) => (x * 0.55 * max) / (max + x * 0.55);
 
 const STIFF = 22; // rad/s; the sheet's spring is critically damped, so it never bounces
+const GLIDE = "glide"; // the sheet's top following a change in its height (Schedule)
+/** Stop the moves on these elements, all but a glide: that one runs on to its end alongside whatever comes next. */
+const halt = (...els: (HTMLElement | null)[]) =>
+  els.forEach((el) =>
+    el?.getAnimations().forEach((a) => {
+      if (a.id !== GLIDE) a.cancel();
+    }),
+  );
 /**
  * Move the sheet from `from` px to `to` px below its resting place, starting at `v` px/s, as one compositor
  * animation. The scrim's opacity is tied to the same positions, so it always shows how open the sheet is.
@@ -352,7 +360,7 @@ function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number
   const shade = (y: number) => ({ opacity: 1 - Math.min(1, Math.max(0, y / h)) });
   if (reduced()) {
     // no travel and no bounce: it fades in or out where it stands, or eases back after a drag, in a moment
-    for (const el of [sheet, scrim]) el?.getAnimations().forEach((a) => a.cancel());
+    halt(sheet, scrim);
     const o = { duration: 180, easing: "ease", fill: leaving ? ("forwards" as const) : ("none" as const) };
     if (leaving || from >= h) {
       const y = leaving ? from : 0;
@@ -372,7 +380,7 @@ function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number
   }
   if (!leaving) ys.push(to);
   const o = { duration: (ys.length - 1) * (1000 / 60), fill: leaving ? ("forwards" as const) : ("none" as const) };
-  for (const el of [sheet, scrim]) el?.getAnimations().forEach((a) => a.cancel());
+  halt(sheet, scrim);
   scrim?.animate(ys.map(shade), o);
   return sheet.animate(ys.map((y) => ({ transform: `translateY(${y}px)` })), o);
 }
@@ -748,11 +756,13 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
   const [icon, setIcon] = useState(member?.icon ?? "guitar");
   const [name, setName] = useState(member?.name ?? "");
   const [busy, setBusy] = useState(false);
+  // a new profile's id is made here, once: tapped again after an answer that never came, the server finishes that one profile
+  const [id] = useState(() => member?.id ?? globalThis.crypto?.randomUUID?.());
   const submit = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      onDone(await save(() => api("/api/members", member ? "PATCH" : "POST", { id: member?.id, name, icon })));
+      onDone(await save(() => api("/api/members", member ? "PATCH" : "POST", { id, name, icon })));
     } catch (e) {
       say(why(e, "저장하지 못했어요"));
       setBusy(false);
@@ -831,6 +841,12 @@ function Schedule({
   const closing = useRef(false);
   const afterClose = useRef<(() => void)[]>([]);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
+  /** Send a change once the ones before it are back, so two quick changes can't arrive the wrong way round. */
+  const queue = <T,>(send: () => Promise<T>) => {
+    const sent = save(() => saving.current.then(send));
+    saving.current = sent.catch(() => {});
+    return sent;
+  };
   // the sheet leaves on the same spring it arrived on, starting from wherever it is and at the finger's speed
   const closeSheet = (after?: () => void, v = 0) => {
     const el = sheetEl.current;
@@ -867,7 +883,18 @@ function Schedule({
     sheetH.current = h;
     if (h !== h0) document.documentElement.style.setProperty("--sheet", `${h}px`); // a toast stands above it (globals.css)
     if (!el || !h || !h0 || Math.abs(h - h0) < 1 || closing.current) return;
-    el.animate([{ translate: `0 ${h - h0}px` }, { translate: "0 0" }], { duration: reduced() ? 1 : 380, easing: E_OUT });
+    // a glide still on its way: the new one starts from where that one has got to
+    const was = el.getAnimations().filter((a) => a.id === GLIDE);
+    const dy = h - h0 + (was.length ? parseFloat(getComputedStyle(el).translate.split(" ")[1]) || 0 : 0);
+    was.forEach((a) => a.cancel());
+    const o = { id: GLIDE, duration: reduced() ? 1 : 380, easing: E_OUT };
+    el.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], o);
+    if (dy < -60) {
+      // lifted off the edge by more than its colour reaches below it (60px, globals.css): it reaches far enough for now
+      const s = (-dy - 60) / 2;
+      const fill = `0 ${60 + s}px 0 ${s}px ${getComputedStyle(el).backgroundColor}`;
+      el.animate({ boxShadow: [fill, fill] }, o);
+    }
   });
   useEffect(
     () => () => {
@@ -940,7 +967,7 @@ function Schedule({
     const y0 = sheetY(el);
     if (y0 > 0.5) {
       // caught while it is still on its way up: it stops under the finger
-      for (const x of [el, scrim]) x.getAnimations().forEach((a) => a.cancel());
+      halt(el, scrim);
       el.style.transform = `translateY(${y0}px)`;
       scrim.style.opacity = String(1 - y0 / el.offsetHeight);
     }
@@ -1039,10 +1066,7 @@ function Schedule({
     runs.current.set(d, run);
     mark(d, on);
     try {
-      // send saves one after another so a quick on-off-on can't arrive out of order
-      const send = save(() => saving.current.then(() => api("/api/availability", "POST", { memberId: me.id, day: d, on })));
-      saving.current = send.catch(() => {});
-      await send;
+      await queue(() => api("/api/availability", "POST", { memberId: me.id, day: d, on }));
       run.truth = on;
     } catch (e) {
       run.lost = true;
@@ -1188,7 +1212,7 @@ function Schedule({
     let refused = false; // the server said no before the sheet was out of the way: then nothing is shown as changed
     closeSheet(() => refused || book(d, chosen));
     try {
-      await save(() => api("/api/rehearsal", "POST", { memberId: me.id, day: d, room: chosen }));
+      await queue(() => api("/api/rehearsal", "POST", { memberId: me.id, day: d, room: chosen }));
     } catch (e) {
       refused = true;
       book(d, null);
@@ -1204,7 +1228,7 @@ function Schedule({
     let refused = false;
     closeSheet(() => refused || book(d, null));
     try {
-      await save(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day: d }));
+      await queue(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day: d }));
     } catch (e) {
       refused = true;
       book(d, was);
@@ -1420,10 +1444,10 @@ function Schedule({
             }}
             onClick={() => closeSheet()}
             className="scrim" style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
+          {/* not aria-modal: the page behind is inert already, and a screen reader has to be able to reach 닫기 above */}
           <div
             ref={sheetEl}
             role="dialog"
-            aria-modal="true"
             aria-label={sheet === "day" ? fmt(day, true) : "필터"}
             onClickCapture={(e) => {
               if (!stray()) return;

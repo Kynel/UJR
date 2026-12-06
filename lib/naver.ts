@@ -65,20 +65,23 @@ async function pollRoom(room: Room, from: string, to: string, signal: AbortSigna
  * Every room's evenings across the range. A room Naver does not answer for in time is left out, with its reason in
  * `failed`, so the rooms that did answer are still brought up to date (the left-out room keeps what it had).
  */
-export async function pollAll(wait = 25_000): Promise<{ rows: { room: string; day: string; open: boolean }[]; failed: string[] }> {
+export async function pollAll(wait = 25_000): Promise<{ rows: { room: string; day: string; open: boolean }[]; failed: { room: string; reason: string }[] }> {
   const from = kstDay(0);
   const to = kstDay(RANGE_DAYS - 1);
   const signal = AbortSignal.timeout(wait); // all the rooms together, within the function's time limit
   // one request at a time: Naver rejects bursts
   const rows: { room: string; day: string; open: boolean }[] = [];
-  const failed: string[] = [];
-  for (const r of ROOMS) {
+  const failed: { room: string; reason: string }[] = [];
+  // a different room goes first every half hour: when Naver is slow and time runs out, it is not always the same rooms that miss out
+  const first = Math.floor(Date.now() / 1_800_000) % ROOMS.length;
+  for (const r of [...ROOMS.slice(first), ...ROOMS.slice(0, first)]) {
     try {
       // one room that stalls gives up on its own, leaving time for the rooms after it
       const m = await pollRoom(r, from, to, AbortSignal.any([signal, AbortSignal.timeout(8_000)]));
       for (const [day, open] of m) rows.push({ room: r.id, day, open });
     } catch (e) {
-      failed.push(e instanceof Error && e.message.startsWith("naver ") ? e.message : `naver ${r.id}: ${e instanceof Error ? e.name : String(e)}`);
+      const reason = e instanceof Error && e.message.startsWith("naver ") ? e.message : `naver ${r.id}: ${e instanceof Error ? e.name : String(e)}`;
+      failed.push({ room: r.id, reason });
     }
   }
   return { rows, failed };

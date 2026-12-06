@@ -1,9 +1,9 @@
-import { db, failed } from "@/lib/db";
+import { db, failed, isId } from "@/lib/db";
 import { inRange, ROOMS } from "@/lib/rooms";
 
 /** Whether the member is the band's leader; null when the database could not be asked. */
 async function leader(memberId: unknown): Promise<boolean | null> {
-  if (typeof memberId !== "string") return false;
+  if (!isId(memberId)) return false;
   const { data, error } = await db().from("members").select("is_leader").eq("id", memberId).maybeSingle();
   if (error) {
     console.error(error);
