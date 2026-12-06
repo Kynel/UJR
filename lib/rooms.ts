@@ -60,9 +60,16 @@ export const ROOMS: Room[] = [
   room("b8", 2, "8번룸", "12,000원", "1227688", "7041193"),
 ];
 
-export const bookUrl = (r: Room) => `https://booking.naver.com/booking/10/bizes/${r.biz}/items/${r.item}`;
+/** The room's Naver booking page, open on `day` with 19:00–21:00 already picked (when those hours are still free). */
+export const bookUrl = (r: Room, day: string) => {
+  const at = (hour: number) => encodeURIComponent(`${day}T${hour}:00:00+09:00`);
+  return `https://booking.naver.com/booking/10/bizes/${r.biz}/items/${r.item}?startDate=${day}&startDateTime=${at(19)}&endDateTime=${at(21)}`;
+};
 
 export const RANGE_DAYS = 56;
+
+/** Whether `d` is one of the days the calendar shows (YYYY-MM-DD, from today in Korea to the end of the range). */
+export const inRange = (d: unknown): d is string => typeof d === "string" && Array.from({ length: RANGE_DAYS }, (_, i) => kstDay(i)).includes(d);
 
 /** YYYY-MM-DD in Korea time, `offset` days from today. */
 export function kstDay(offset = 0): string {

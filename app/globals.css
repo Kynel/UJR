@@ -280,7 +280,10 @@ button.pressed > .knob,
     transform: translateY(8px);
   }
 }
+/* it stands above an open sheet (--sheet is the sheet's height, set in ui.tsx) and moves with it */
 .toast {
+  bottom: max(calc(28px + env(safe-area-inset-bottom)), calc(var(--sheet, 0px) + 12px));
+  transition: bottom var(--t-move) var(--e-out);
   animation: toast-in var(--t-move) var(--e-out);
 }
 .toast.out {
@@ -344,6 +347,7 @@ button.pressed > .knob,
   }
   .toast {
     animation-name: fade-in;
+    transition: none;
   }
   .toast.out {
     animation-name: fade-out;
@@ -381,6 +385,9 @@ button {
   inset: 0;
   border-radius: inherit;
   cursor: pointer;
+}
+.scrim .hx {
+  cursor: default;
 }
 .hx input {
   position: absolute;

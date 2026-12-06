@@ -20,6 +20,8 @@ export const viewport: Viewport = {
   maximumScale: 1,
   viewportFit: "cover",
   themeColor: "#EFEEEB",
+  // the raised and sunken look is drawn in light colours: a browser's automatic dark theme would turn it inside out
+  colorScheme: "only light",
 };
 
 // ask for the schedule while the scripts are still on their way (picked up by fetchState in ui.tsx)

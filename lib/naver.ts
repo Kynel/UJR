@@ -13,7 +13,7 @@ type Unit = {
 };
 
 /** For one room: day -> whether every unit in 19:00–21:00 can be booked. */
-async function pollRoom(room: Room, from: string, to: string): Promise<Map<string, boolean>> {
+async function pollRoom(room: Room, from: string, to: string, signal: AbortSignal): Promise<Map<string, boolean>> {
   const res = await fetch("https://booking.naver.com/graphql?opName=hourlySchedule", {
     method: "POST",
     headers: {
@@ -36,6 +36,7 @@ async function pollRoom(room: Room, from: string, to: string): Promise<Map<strin
       },
     }),
     cache: "no-store",
+    signal,
   });
   if (!res.ok) throw new Error(`naver ${room.id}: HTTP ${res.status} ${(await res.text()).slice(0, 80)}`);
   const json = await res.json();
@@ -60,14 +61,25 @@ async function pollRoom(room: Room, from: string, to: string): Promise<Map<strin
   return out;
 }
 
-export async function pollAll(): Promise<{ room: string; day: string; open: boolean }[]> {
+/**
+ * Every room's evenings across the range. A room Naver does not answer for in time is left out, with its reason in
+ * `failed`, so the rooms that did answer are still brought up to date (the left-out room keeps what it had).
+ */
+export async function pollAll(wait = 25_000): Promise<{ rows: { room: string; day: string; open: boolean }[]; failed: string[] }> {
   const from = kstDay(0);
   const to = kstDay(RANGE_DAYS - 1);
+  const signal = AbortSignal.timeout(wait); // all the rooms together, within the function's time limit
   // one request at a time: Naver rejects bursts
   const rows: { room: string; day: string; open: boolean }[] = [];
+  const failed: string[] = [];
   for (const r of ROOMS) {
-    const m = await pollRoom(r, from, to);
-    for (const [day, open] of m) rows.push({ room: r.id, day, open });
+    try {
+      // one room that stalls gives up on its own, leaving time for the rooms after it
+      const m = await pollRoom(r, from, to, AbortSignal.any([signal, AbortSignal.timeout(8_000)]));
+      for (const [day, open] of m) rows.push({ room: r.id, day, open });
+    } catch (e) {
+      failed.push(e instanceof Error && e.message.startsWith("naver ") ? e.message : `naver ${r.id}: ${e instanceof Error ? e.name : String(e)}`);
+    }
   }
-  return rows;
+  return { rows, failed };
 }

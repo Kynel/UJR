@@ -1,7 +1,9 @@
+import { connection } from "next/server";
 import { db } from "@/lib/db";
 import { kstDay, RANGE_DAYS } from "@/lib/rooms";
 
 export async function GET() {
+  await connection(); // read at request time, never while building
   const s = db();
   const from = kstDay(0);
   const to = kstDay(RANGE_DAYS - 1);

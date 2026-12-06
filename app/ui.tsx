@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { ROOMS, STUDIOS, bookUrl, kakaoMap, naverMap, notice, type Room } from "@/lib/rooms";
+import { RANGE_DAYS as RANGE, ROOMS, STUDIOS, bookUrl, kakaoMap, kstDay, naverMap, notice, type Room } from "@/lib/rooms";
 
 type Member = { id: string; name: string; icon: string; is_leader: boolean };
 type State = {
@@ -14,7 +14,6 @@ type State = {
   polledAt: string | null;
 };
 
-const RANGE = 56;
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const INSTRUMENTS: [string, string][] = [
   ["mic", "보컬"],
@@ -75,18 +74,20 @@ function MapMark({ kind }: { kind: "naver" | "kakao" }) {
   return <span aria-hidden="true" className={`appicon ${kind}`} />;
 }
 
+/** The small round buttons: map apps, the calendar's tools, the filter. */
+const KNOB = { width: 38, height: 38, flexShrink: 0, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" } as const;
+
 /** Where a rehearsal is: the room by its studio's full name, and the studio on Naver Map and Kakao Map. */
 function Place({ room, small = false }: { room: Room; small?: boolean }) {
-  const knob = { width: 38, height: 38, flexShrink: 0, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" } as const;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: small ? 14 : 16, color: small ? "var(--sub)" : "var(--ink)" }}>
         {room.name}
       </span>
-      <Out href={naverMap(room.studio)} aria-label="네이버 지도" className="ups press t" style={knob}>
+      <Out href={naverMap(room.studio)} aria-label="네이버 지도" className="ups press t" style={KNOB}>
         <MapMark kind="naver" />
       </Out>
-      <Out href={kakaoMap(room.studio)} aria-label="카카오맵" className="ups press t" style={knob}>
+      <Out href={kakaoMap(room.studio)} aria-label="카카오맵" className="ups press t" style={KNOB}>
         <MapMark kind="kakao" />
       </Out>
     </div>
@@ -137,6 +138,29 @@ function Btn({ children, ...rest }: React.ComponentProps<"button">) {
  */
 function Out({ href, ...rest }: Omit<React.ComponentProps<"button">, "type" | "onClick"> & { href: string }) {
   return <Btn type="button" role="link" onClick={() => window.open(href, "_blank", "noreferrer")} {...rest} />;
+}
+
+/** Put `text` on the clipboard; false if the browser would not. */
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // older and in-app browsers: through an unseen text field
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.readOnly = true;
+    Object.assign(area.style, { position: "fixed", top: "0", left: "0", opacity: "0", pointerEvents: "none" });
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch {}
+    area.remove();
+    return done;
+  }
 }
 
 /** Open something a beat later so the press is seen first. */
@@ -325,6 +349,19 @@ const STIFF = 22; // rad/s; the sheet's spring is critically damped, so it never
 function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number, to: number, v = 0) {
   const h = sheet.offsetHeight;
   const leaving = to > h; // on the way out it only has to get out of sight, not settle
+  const shade = (y: number) => ({ opacity: 1 - Math.min(1, Math.max(0, y / h)) });
+  if (reduced()) {
+    // no travel and no bounce: it fades in or out where it stands, or eases back after a drag, in a moment
+    for (const el of [sheet, scrim]) el?.getAnimations().forEach((a) => a.cancel());
+    const o = { duration: 180, easing: "ease", fill: leaving ? ("forwards" as const) : ("none" as const) };
+    if (leaving || from >= h) {
+      const y = leaving ? from : 0;
+      scrim?.animate([leaving ? shade(from) : { opacity: 0 }, { opacity: leaving ? 0 : 1 }], o);
+      return sheet.animate([{ transform: `translateY(${y}px)`, opacity: leaving ? 1 : 0 }, { transform: `translateY(${y}px)`, opacity: leaving ? 0 : 1 }], o);
+    }
+    scrim?.animate([shade(from), shade(to)], o);
+    return sheet.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }], o);
+  }
   const x0 = from - to;
   const ys: number[] = [];
   for (let i = 0; i <= 90; i++) {
@@ -334,9 +371,9 @@ function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number
     if (leaving ? to + x >= h : i > 2 && Math.abs(x) < 0.5 && Math.abs(v * t) * Math.exp(-STIFF * t) < 0.5) break;
   }
   if (!leaving) ys.push(to);
-  const o = { duration: reduced() ? 1 : (ys.length - 1) * (1000 / 60), fill: leaving ? ("forwards" as const) : ("none" as const) };
+  const o = { duration: (ys.length - 1) * (1000 / 60), fill: leaving ? ("forwards" as const) : ("none" as const) };
   for (const el of [sheet, scrim]) el?.getAnimations().forEach((a) => a.cancel());
-  scrim?.animate(ys.map((y) => ({ opacity: 1 - Math.min(1, Math.max(0, y / h)) })), o);
+  scrim?.animate(ys.map(shade), o);
   return sheet.animate(ys.map((y) => ({ transform: `translateY(${y}px)` })), o);
 }
 const sheetY = (el: HTMLElement) => new DOMMatrix(getComputedStyle(el).transform).m42;
@@ -357,16 +394,21 @@ function Spinner({ on, children }: { on: boolean; children: React.ReactNode }) {
   );
 }
 
+/** A signal that gives up on a request after `ms` (where the browser has one). */
+const deadline = (ms: number) => (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
+
 /**
  * Ask the server. A refusal it explains (a 4xx with a reason, in Korean) is thrown with that reason; a lost connection
  * or a server failure is thrown without one, and the caller says what did not happen in its own words.
  */
-async function api(path: string, method = "GET", body?: unknown) {
+async function api(path: string, method = "GET", body?: unknown, wait = 10_000) {
   const res = await fetch(path, {
     method,
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
+    // a request that stalls (a phone between networks) fails in time instead of holding back every save after it
+    signal: deadline(wait),
   }).catch(() => null);
   const json = res ? await res.json().catch(() => ({})) : {};
   if (!res?.ok) throw new Error(res && res.status < 500 && typeof json.error === "string" ? json.error : "");
@@ -418,7 +460,7 @@ if (typeof window !== "undefined") {
     const text = localStorage.getItem(SAVED);
     const saved = readState(text);
     // the copy may be from an earlier day: the date is then the device's (Korea time), the rest waits for the server
-    const now = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    const now = kstDay();
     if (saved && saved.today >= now) live.put(saved, text ?? "");
     else if (saved) live.put({ ...saved, today: now });
   } catch {}
@@ -470,7 +512,9 @@ async function fetchState() {
   const w = window as { __state?: Promise<string | null> };
   const early = w.__state;
   w.__state = undefined;
-  const text = (early && (await early)) || (await (await fetch("/api/state", { cache: "no-store" })).text());
+  // neither the early request nor a new one is waited on for ever: a stalled read fails, and is tried again
+  const late = early && (await Promise.race([early, new Promise<null>((done) => setTimeout(() => done(null), 10_000))]));
+  const text = late || (await (await fetch("/api/state", { cache: "no-store", signal: deadline(10_000) })).text());
   const next = readState(text);
   if (!next) throw new Error("불러오지 못했어요");
   return { next, text };
@@ -511,6 +555,7 @@ export default function App() {
     }, 2400);
   }, []);
 
+  /** Read the schedule; false if it could not be read. */
   const load = useCallback(async () => {
     try {
       for (let i = 0; i < 4; i++) {
@@ -523,27 +568,39 @@ export default function App() {
           live.put(next, text);
           keep(text);
         }
-        return;
+        return true;
       }
     } catch {
       // with something already on screen, a refresh that fails is not worth interrupting for
-      if (!live.state) say("불러오지 못했어요");
     }
-  }, [say]);
+    return false;
+  }, []);
 
   useEffect(() => {
-    const first = setTimeout(load, 0);
+    let gone = false;
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    // the first read; while there is nothing to show, it says so once and tries again soon, not only at the minute's refresh
+    async function read(tries: number) {
+      if (gone || (await load()) || live.state) return;
+      if (tries === 0) say("불러오지 못했어요");
+      wait = setTimeout(() => live.state || read(tries + 1), Math.min(2000 * 2 ** tries, 15_000));
+    }
+    const first = setTimeout(() => read(0), 0);
     const onFocus = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("online", load);
     const timer = setInterval(load, 60_000);
     const unwatch = watchTaps();
     return () => {
+      gone = true;
+      clearTimeout(wait);
+      window.removeEventListener("online", load);
       document.removeEventListener("visibilitychange", onFocus);
       unwatch();
       clearInterval(timer);
       clearTimeout(first);
     };
-  }, [load]);
+  }, [load, say]);
 
   const me = data?.members.find((m) => m.id === meId) ?? null;
   // a saved profile that no longer exists sends the person back to the picker
@@ -595,7 +652,7 @@ export default function App() {
           <Screen key="new"><NewProfile
             onBack={() => go("pick")}
             onDone={(m) => swap(() => {
-              setData((d) => (d ? { ...d, members: [...d.members, m] } : d));
+              setData((d) => (d ? { ...d, members: [...d.members.filter((x) => x.id !== m.id), m] } : d));
               enter(m.id);
             })}
             say={say}
@@ -611,8 +668,8 @@ export default function App() {
               position: "absolute",
               left: 24,
               right: 24,
-              bottom: "calc(28px + env(safe-area-inset-bottom))",
               padding: "14px 18px",
+              pointerEvents: "none",
               borderRadius: 16,
               fontSize: 14,
               textAlign: "center",
@@ -736,6 +793,7 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
+          enterKeyHint="done"
           className="in"
           style={{ height: 58, padding: "0 22px", border: 0, borderRadius: 18, outline: "none", fontSize: 18, fontWeight: 500, color: "var(--ink)" }}
         />
@@ -759,13 +817,13 @@ function Schedule({
   data: State;
   setData: React.Dispatch<React.SetStateAction<State | null>>;
   me: Member;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
   say: (m: string) => void;
   onProfile: (icon: Element | null) => void;
 }) {
   const today = data.today;
   const last = addDays(today, RANGE - 1);
-  const [at, setMi] = useState(0);
+  const [at, setAt] = useState(""); // the month on screen, as "year-month"; the first one until a month is chosen
   const [all, setAll] = useState(false); // leader's view: who picked which day
   const [sheet, setSheet] = useState<"none" | "day" | "filter">("none");
   const sheetEl = useRef<HTMLDivElement>(null);
@@ -800,6 +858,33 @@ function Schedule({
       quiet.current = false;
     };
   }, [sheet]);
+  // when what the open sheet shows changes size, its top glides from the old height to the new one (its foot stays on the edge)
+  const sheetH = useRef(0);
+  useLayoutEffect(() => {
+    const el = sheetEl.current;
+    const h = sheet !== "none" && el ? el.offsetHeight : 0;
+    const h0 = sheetH.current;
+    sheetH.current = h;
+    if (h !== h0) document.documentElement.style.setProperty("--sheet", `${h}px`); // a toast stands above it (globals.css)
+    if (!el || !h || !h0 || Math.abs(h - h0) < 1 || closing.current) return;
+    el.animate([{ translate: `0 ${h - h0}px` }, { translate: "0 0" }], { duration: reduced() ? 1 : 380, easing: E_OUT });
+  });
+  useEffect(
+    () => () => {
+      document.documentElement.style.removeProperty("--sheet");
+    },
+    [],
+  );
+  const closeRef = useRef(closeSheet);
+  useLayoutEffect(() => {
+    closeRef.current = closeSheet;
+  });
+  useEffect(() => {
+    if (sheet === "none") return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [sheet]);
   const [day, setDay] = useState(today);
   const [room, setRoom] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
@@ -825,6 +910,8 @@ function Schedule({
   const openRooms = (d: string, filtered = true) => ROOMS.filter((r) => (!filtered || std[r.studio]) && open.has(`${r.id}|${d}`));
   const required = data.members.filter((m) => !optional.includes(m.id));
   const isCand = (d: string) => !conf.has(d) && openRooms(d).length > 0 && required.length > 0 && required.every((m) => avail.get(m.id)?.has(d));
+  // anything but the usual (the two main studios, everyone needed) leaves the filter button pressed in
+  const filtered = std.some((v, i) => v !== i < 2) || required.length < data.members.length;
 
   const months = useMemo(() => {
     const out: [number, number][] = [];
@@ -835,11 +922,12 @@ function Schedule({
     }
     return out;
   }, [today]);
-  const mi = Math.min(at, months.length - 1);
+  const mi = Math.max(0, months.findIndex(([y, m]) => `${y}-${m}` === at));
+  const show = (i: number) => setAt(`${months[i][0]}-${months[i][1]}`);
   const go = (n: number) => {
     const next = mi + n;
     if (next < 0 || next >= months.length) return;
-    setMi(next);
+    show(next);
   };
   // the sheet follows the finger: down to close it, a little way up against resistance
   const drag = useRef<{ id: number; y: number; y0: number; on: boolean; pts: [number, number][] } | null>(null);
@@ -935,34 +1023,43 @@ function Schedule({
     el.style.transform = pageX(next, months.length);
     if (next !== mi) {
       haptic();
-      setMi(next);
+      show(next);
     }
   };
 
+  /** Show day `d` as one I can come (`on`) or not. */
+  const mark = (d: string, on: boolean) =>
+    setData((s) => s && { ...s, availability: [...s.availability.filter((a) => !(a.member_id === me.id && a.day === d)), ...(on ? [{ member_id: me.id, day: d }] : [])] });
+  // per day while its saves are on their way: how many, what the server has (as far as known), and whether one was lost
+  const runs = useRef(new Map<string, { n: number; truth: boolean; lost: boolean }>());
   const toggle = async (d: string) => {
     const on = !mine.has(d);
-    setData((s) =>
-      s && {
-        ...s,
-        availability: on ? [...s.availability, { member_id: me.id, day: d }] : s.availability.filter((a) => !(a.member_id === me.id && a.day === d)),
-      },
-    );
+    const run = runs.current.get(d) ?? { n: 0, truth: !on, lost: false };
+    run.n++;
+    runs.current.set(d, run);
+    mark(d, on);
     try {
       // send saves one after another so a quick on-off-on can't arrive out of order
       const send = save(() => saving.current.then(() => api("/api/availability", "POST", { memberId: me.id, day: d, on })));
       saving.current = send.catch(() => {});
       await send;
+      run.truth = on;
     } catch (e) {
+      run.lost = true;
       say(why(e, "저장하지 못했어요"));
-      reload();
     }
+    if (--run.n > 0) return;
+    runs.current.delete(d);
+    if (!run.lost) return;
+    mark(d, run.truth); // the day shows what the server has once its last save is back, also while offline
+    reload();
   };
 
   const refresh = async () => {
     if (spin) return;
     setSpin(true);
     try {
-      await api("/api/poll", "POST");
+      await api("/api/poll", "POST", undefined, 40_000); // the server asks Naver room by room
     } catch {
       say("합주실 현황을 가져오지 못했어요");
     }
@@ -1005,18 +1102,22 @@ function Schedule({
   const share = async (d: string) => {
     const r = ROOMS.find((x) => x.id === conf.get(d));
     const text = r ? notice(fmt(d, false), r, location.origin) : `🎸 UJR 합주 일정\n${fmt(d, false)} 19:00–21:00\n\n${location.origin}`;
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else {
-        await navigator.clipboard.writeText(text);
-        say("복사했어요. 단톡방에 붙여넣으세요");
+    if (navigator.share) {
+      try {
+        await navigator.share({ text });
+        return;
+      } catch (e) {
+        if (e instanceof Error && e.name === "AbortError") return; // the share sheet was closed: nothing more to do
       }
-    } catch {}
+    }
+    say((await copy(text)) ? "복사했어요. 단톡방에 붙여넣으세요" : "공유하지 못했어요");
   };
 
+  const [undone, setUndone] = useState<Record<string, string>>({}); // the room of a day the leader cancelled, kept here
   const openDay = (d: string) => {
     setDay(d);
-    setRoom(null);
+    // the choice is pinned now: a room that fills up later (because the leader booked it) stays the one chosen
+    setRoom(conf.get(d) ?? undone[d] ?? openRooms(d)[0]?.id ?? null);
     setSheet("day");
   };
 
@@ -1069,43 +1170,52 @@ function Schedule({
   /* day sheet values */
   const isConf = conf.has(day);
   const out = data.members.filter((m) => !avail.get(m.id)?.has(day)).map((m) => m.name);
-  const dayRooms = openRooms(day, false);
+  const dayRooms = openRooms(day); // free rooms in the studios the filter shows
   // the leader may have booked a room already, so a full room can still be picked by them
   const pick = (me.is_leader ? ROOMS : dayRooms).find((r) => r.id === room) ?? dayRooms[0] ?? null;
+  // free rooms first; full ones are only listed for the leader, who may have booked one; the chosen room is always there
+  const listed = [...dayRooms, ...(me.is_leader ? ROOMS.filter((r) => !dayRooms.includes(r) && (std[r.studio] || r.id === pick?.id)) : [])];
   const confRoom = ROOMS.find((r) => r.id === conf.get(day));
 
+  /** Show day `d` as booked in `chosen`, or as not booked. */
+  const book = (d: string, chosen: string | null) =>
+    setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== d), ...(chosen ? [{ day: d, room: chosen }] : [])].sort((a, b) => a.day.localeCompare(b.day)) });
+  // the sheet goes first, then the day changes; if the server says no, the day is put back (or never changed)
   const confirm = async () => {
     if (!pick) return;
+    const d = day;
     const chosen = pick.id;
     let refused = false; // the server said no before the sheet was out of the way: then nothing is shown as changed
-    closeSheet(
-      () => refused || setData((s) => s && { ...s, rehearsals: [...s.rehearsals.filter((r) => r.day !== day), { day, room: chosen }].sort((a, b) => a.day.localeCompare(b.day)) }),
-    );
+    closeSheet(() => refused || book(d, chosen));
     try {
-      await save(() => api("/api/rehearsal", "POST", { memberId: me.id, day, room: chosen }));
+      await save(() => api("/api/rehearsal", "POST", { memberId: me.id, day: d, room: chosen }));
     } catch (e) {
       refused = true;
+      book(d, null);
       say(why(e, "확정하지 못했어요"));
       reload();
     }
   };
   const cancel = async () => {
+    const d = day;
+    const was = conf.get(d);
+    if (!was) return;
+    setUndone((u) => ({ ...u, [d]: was })); // opened again, the day starts on the room it had
     let refused = false;
-    closeSheet(() => refused || setData((s) => s && { ...s, rehearsals: s.rehearsals.filter((r) => r.day !== day) }));
+    closeSheet(() => refused || book(d, null));
     try {
-      await save(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day }));
+      await save(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day: d }));
     } catch (e) {
       refused = true;
+      book(d, was);
       say(why(e, "취소하지 못했어요"));
       reload();
     }
   };
 
-  const knob = { width: 38, height: 38, flexShrink: 0, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" } as const;
-
   return (
     <>
-      <Btn type="button" aria-label="프로필 바꾸기" onClick={(e) => onProfile(e.currentTarget.querySelector("[data-me]"))} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
+      <Btn type="button" aria-label="프로필 바꾸기" inert={sheet !== "none"} onClick={(e) => onProfile(e.currentTarget.querySelector("[data-me]"))} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 10, padding: "16px 22px 8px", textAlign: "left" }}>
         <span style={{ width: 28, height: 42, display: "flex", alignItems: "center", justifyContent: "center" }}>
           {/* it only fades in; when the icon travels here from the picker, this one stays hidden until that one lands */}
           <span data-me="" className="rise" style={{ "--rise": "0px", display: "flex" } as React.CSSProperties}>
@@ -1118,8 +1228,8 @@ function Schedule({
         </span>
       </Btn>
 
-      <div className="scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 0 calc(14px + env(safe-area-inset-bottom))" }}>
-        <div className={`fold rise ${liveNext ? "open" : ""}`} style={{ "--i": 1 } as React.CSSProperties} aria-hidden={!liveNext}>
+      <div className="scroll" inert={sheet !== "none"} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 0 calc(14px + env(safe-area-inset-bottom))" }}>
+        <div className={`fold rise ${liveNext ? "open" : ""}`} style={{ "--i": 1 } as React.CSSProperties} inert={!liveNext}>
           <div style={{ overflow: "hidden", minHeight: 0 }}>
         {next && (
           <div className="up t card" style={{ margin: "10px 20px 22px", padding: "18px 16px 16px 20px", borderRadius: 22, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -1153,19 +1263,19 @@ function Schedule({
               ))}
             </div>
             {me.is_leader && (
-              <Btn type="button" aria-label="멤버별 되는 날 보기" aria-pressed={all} onClick={() => setAll(!all)} className={`t ${all ? "sel" : "ups press"}`} style={{ ...knob, marginRight: 12, color: all ? "var(--ink)" : "var(--meta)" }}>
+              <Btn type="button" aria-label="멤버별 되는 날 보기" aria-pressed={all} onClick={() => setAll(!all)} className={`t ${all ? "sel" : "ups press"}`} style={{ ...KNOB, marginRight: 12, color: all ? "var(--ink)" : "var(--meta)" }}>
                 <Icon name="users" size={17} sw={1.9} />
               </Btn>
             )}
-            <Btn type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...knob, marginRight: 12, color: "var(--meta)" }}>
+            <Btn type="button" aria-label="합주실 현황 새로고침" onClick={refresh} className="ups press t" style={{ ...KNOB, marginRight: 12, color: "var(--meta)" }}>
               <Spinner on={spin}>
                 <Icon name="refresh" size={17} sw={1.9} />
               </Spinner>
             </Btn>
-            <Btn type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => go(-1)} className="ups press t" style={{ ...knob, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
+            <Btn type="button" aria-label="이전 달" disabled={mi === 0} onClick={() => go(-1)} className="ups press t" style={{ ...KNOB, marginRight: 12, color: mi === 0 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="back" size={17} sw={2} />
             </Btn>
-            <Btn type="button" aria-label="다음 달" disabled={mi >= months.length - 1} onClick={() => go(1)} className="ups press t" style={{ ...knob, marginRight: 6, color: mi >= months.length - 1 ? "var(--faint)" : "var(--ink)" }}>
+            <Btn type="button" aria-label="다음 달" disabled={mi >= months.length - 1} onClick={() => go(1)} className="ups press t" style={{ ...KNOB, marginRight: 6, color: mi >= months.length - 1 ? "var(--faint)" : "var(--ink)" }}>
               <Icon name="fwd" size={17} sw={2} />
             </Btn>
           </div>
@@ -1199,7 +1309,7 @@ function Schedule({
                   aria-label={`${month + 1}월 ${i + 1}일`}
                   aria-pressed={on}
                   disabled={!inR}
-                  onPointerDown={(e) => startHold(d, e)}
+                  onPointerDown={inR ? (e) => startHold(d, e) : undefined}
                   onPointerMove={moveHold}
                   onPointerUp={endHold}
                   onPointerCancel={endHold}
@@ -1237,10 +1347,17 @@ function Schedule({
             <div className="legend" aria-hidden={!all} style={{ opacity: all ? 1 : 0, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
               <span style={{ display: "flex", gap: 2, flexShrink: 0 }}>
                 {data.members.map((m) => (
-                  <span key={m.id} style={{ width: 4, height: 4, borderRadius: "50%", background: "var(--ink)" }} />
+                  <span key={m.id} style={{ width: 4, height: 4, borderRadius: "50%", background: avail.get(m.id)?.size ? "var(--ink)" : "#D6D3CC" }} />
                 ))}
               </span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{data.members.map((m) => m.name).join(" · ")}</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {data.members.map((m, i) => (
+                  <Fragment key={m.id}>
+                    {i > 0 && " · "}
+                    <span style={{ color: avail.get(m.id)?.size ? undefined : "var(--faint)" }}>{m.name}</span>
+                  </Fragment>
+                ))}
+              </span>
             </div>
             )}
           <div className="legend" aria-hidden={all} style={{ opacity: all ? 0 : 1, display: "flex", alignItems: "center", gap: 16, padding: "10px 8px 0", minHeight: 24, fontSize: 12, color: "var(--meta)" }}>
@@ -1262,7 +1379,7 @@ function Schedule({
         <div className="rise" style={{ "--i": 3 } as React.CSSProperties}>
         <div style={{ display: "flex", alignItems: "center", padding: "22px 0 12px 22px" }}>
           <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.1, marginRight: "auto" }}>합주 가능한 날</div>
-          <Btn type="button" aria-label="필터" onClick={later(() => setSheet("filter"))} className="ups press t" style={{ ...knob, marginRight: 20 }}>
+          <Btn type="button" aria-label="필터" aria-pressed={filtered} onClick={later(() => setSheet("filter"))} className={`t ${filtered ? "sel" : "ups press"}`} style={{ ...KNOB, marginRight: 20 }}>
             <Icon name="filter" size={18} />
           </Btn>
         </div>
@@ -1292,14 +1409,22 @@ function Schedule({
 
       {sheet !== "none" && (
         <>
-          <button
+          <Btn
             ref={scrimEl}
             type="button"
             aria-label="닫기"
-            onClick={() => stray() || closeSheet()}
+            onClickCapture={(e) => {
+              if (!stray()) return;
+              e.preventDefault(); // the finger that opened the sheet lifting over the scrim: no tick, no close
+              e.stopPropagation();
+            }}
+            onClick={() => closeSheet()}
             className="scrim" style={{ position: "absolute", inset: 0, background: "rgba(30,28,24,0.32)", cursor: "default" }} />
           <div
             ref={sheetEl}
+            role="dialog"
+            aria-modal="true"
+            aria-label={sheet === "day" ? fmt(day, true) : "필터"}
             onClickCapture={(e) => {
               if (!stray()) return;
               e.preventDefault();
@@ -1325,8 +1450,7 @@ function Schedule({
                 {!isConf && (
                   <div style={{ display: "flex", flexDirection: "column", paddingBottom: 4 }}>
                     {!me.is_leader && dayRooms.length === 0 && <div style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", fontSize: 15, color: "var(--meta)" }}>빈 방이 없어요</div>}
-                    {/* free rooms first; full ones are only listed for the leader, who may have booked one */}
-                    {[...dayRooms, ...(me.is_leader ? ROOMS.filter((r) => !dayRooms.includes(r)) : [])].map((r) => {
+                    {listed.map((r) => {
                       const isOpen = open.has(`${r.id}|${day}`);
                       const can = isOpen || me.is_leader;
                       const on = can && pick?.id === r.id;
@@ -1349,7 +1473,7 @@ function Schedule({
                 )}
                 {!isConf && pick && (
                   <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
-                    <Out href={bookUrl(pick)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Out href={bookUrl(pick, day)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "center" }}>
                       네이버 예약
                     </Out>
                     {me.is_leader && (
