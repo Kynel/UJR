@@ -357,17 +357,23 @@ function Spinner({ on, children }: { on: boolean; children: React.ReactNode }) {
   );
 }
 
+/**
+ * Ask the server. A refusal it explains (a 4xx with a reason, in Korean) is thrown with that reason; a lost connection
+ * or a server failure is thrown without one, and the caller says what did not happen in its own words.
+ */
 async function api(path: string, method = "GET", body?: unknown) {
   const res = await fetch(path, {
     method,
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? `요청 실패 (${res.status})`);
+  }).catch(() => null);
+  const json = res ? await res.json().catch(() => ({})) : {};
+  if (!res?.ok) throw new Error(res && res.status < 500 && typeof json.error === "string" ? json.error : "");
   return json;
 }
+/** What to tell the person when `e` stopped something: the server's reason if it gave one, else `fallback`. */
+const why = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;
 
 const store = {
   get<T>(key: string, fallback: T): T {
@@ -519,9 +525,9 @@ export default function App() {
         }
         return;
       }
-    } catch (e) {
+    } catch {
       // with something already on screen, a refresh that fails is not worth interrupting for
-      if (!live.state) say(e instanceof Error ? e.message : "불러오지 못했어요");
+      if (!live.state) say("불러오지 못했어요");
     }
   }, [say]);
 
@@ -691,7 +697,7 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
     try {
       onDone(await save(() => api("/api/members", member ? "PATCH" : "POST", { id: member?.id, name, icon })));
     } catch (e) {
-      say(e instanceof Error ? e.message : "저장하지 못했어요");
+      say(why(e, "저장하지 못했어요"));
       setBusy(false);
     }
   };
@@ -947,7 +953,7 @@ function Schedule({
       saving.current = send.catch(() => {});
       await send;
     } catch (e) {
-      say(e instanceof Error ? e.message : "저장하지 못했어요");
+      say(why(e, "저장하지 못했어요"));
       reload();
     }
   };
@@ -1079,7 +1085,7 @@ function Schedule({
       await save(() => api("/api/rehearsal", "POST", { memberId: me.id, day, room: chosen }));
     } catch (e) {
       refused = true;
-      say(e instanceof Error ? e.message : "확정하지 못했어요");
+      say(why(e, "확정하지 못했어요"));
       reload();
     }
   };
@@ -1090,7 +1096,7 @@ function Schedule({
       await save(() => api("/api/rehearsal", "DELETE", { memberId: me.id, day }));
     } catch (e) {
       refused = true;
-      say(e instanceof Error ? e.message : "취소하지 못했어요");
+      say(why(e, "취소하지 못했어요"));
       reload();
     }
   };
