@@ -1,4 +1,4 @@
-export type Room = { id: string; name: string; studio: 0 | 1 | 2; price: string; biz: string; item: string };
+export type Room = { id: string; name: string; label: string; studio: 0 | 1 | 2; price: string; biz: string; item: string };
 
 /** Each studio's full name, as it reads on its Naver booking page and on the maps. */
 export const STUDIOS = ["비트허브 스튜디오", "사운드시티합주실 방배점", "비쥬합주실 방배역점"] as const;
@@ -12,10 +12,37 @@ const PLACES = [
 export const naverMap = (studio: number) => `https://map.naver.com/p/entry/place/${PLACES[studio][0]}`;
 export const kakaoMap = (studio: number) => `https://map.kakao.com/link/map/${PLACES[studio][1]}`;
 
+/** How to find each studio, as its Naver booking page puts it. */
+const FIND = [
+  { address: "서울 서초구 효령로33길 59", way: "방배역 4번 출구, e편한세상아파트 앞 지니헤어 건물 지하 (미용실 옆 오른쪽 통로)", phone: "010-2979-4901" },
+  { address: "서울 서초구 효령로31길 48", way: "방배역 3번 출구, 올리브영 골목으로 들어와 이마트24 삼거리에서 내방역 방향 100m, 교촌치킨 건물 지하 1층", phone: "010-3036-1636" },
+  { address: "서울 서초구 방배로 60", way: "방배역 1번 출구에서 직진 1분, 광찬빌딩 지하 1층 (1층에 서점과 미술학원)", phone: "010-2439-2028" },
+] as const;
+
+/** The message the leader shares to the group chat once a rehearsal is booked: everything needed to get there. */
+export function notice(date: string, r: Room, site: string): string {
+  const f = FIND[r.studio];
+  return [
+    "[UJR 합주]",
+    `날짜: ${date}`,
+    "시간: 19:00–21:00",
+    `합주실: ${STUDIOS[r.studio]}`,
+    ...(r.label ? [`방: ${r.label}`] : []),
+    `주소: ${f.address}`,
+    `오시는 길: ${f.way}`,
+    `연락처: ${f.phone}`,
+    `네이버 지도: ${naverMap(r.studio)}`,
+    `카카오맵: ${kakaoMap(r.studio)}`,
+    "",
+    site,
+  ].join("\n");
+}
+
 /** A room is shown by its studio's full name, followed by the room where the studio has more than one. */
 const room = (id: string, studio: Room["studio"], label: string, price: string, biz: string, item: string): Room => ({
   id,
   name: label ? `${STUDIOS[studio]} ${label}` : STUDIOS[studio],
+  label,
   studio,
   price,
   biz,

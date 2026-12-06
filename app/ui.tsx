@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { ROOMS, STUDIOS, bookUrl, kakaoMap, naverMap, type Room } from "@/lib/rooms";
+import { ROOMS, STUDIOS, bookUrl, kakaoMap, naverMap, notice, type Room } from "@/lib/rooms";
 
 type Member = { id: string; name: string; icon: string; is_leader: boolean };
 type State = {
@@ -998,11 +998,11 @@ function Schedule({
 
   const share = async (d: string) => {
     const r = ROOMS.find((x) => x.id === conf.get(d));
-    const text = `[UJR 합주] ${fmt(d, true)} 19:00–21:00\n${r?.name ?? ""}`;
+    const text = r ? notice(fmt(d, true), r, location.origin) : `[UJR 합주] ${fmt(d, true)} 19:00–21:00\n${location.origin}`;
     try {
-      if (navigator.share) await navigator.share({ text: `${text}\n${location.origin}` });
+      if (navigator.share) await navigator.share({ text });
       else {
-        await navigator.clipboard.writeText(`${text}\n${location.origin}`);
+        await navigator.clipboard.writeText(text);
         say("복사했어요. 단톡방에 붙여넣으세요");
       }
     } catch {}
