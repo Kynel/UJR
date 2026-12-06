@@ -12,6 +12,12 @@ export function db() {
   return client;
 }
 
+/**
+ * A deadline for one request's database work, a little inside the page's 10 s wait (with room for the trip there):
+ * nothing more is sent after it, so a change the page timed out on can't arrive after the page has moved on.
+ */
+export const deadline = () => AbortSignal.timeout(7_000);
+
 /** Whether `v` can be a row's id (a uuid): anything else is turned away before it reaches the database. */
 export const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 

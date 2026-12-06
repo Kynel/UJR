@@ -343,6 +343,8 @@ const rubber = (x: number, max = 56) => (x * 0.55 * max) / (max + x * 0.55);
 
 const STIFF = 22; // rad/s; the sheet's spring is critically damped, so it never bounces
 const GLIDE = "glide"; // the sheet's top following a change in its height (Schedule)
+/** How far a glide has the sheet moved right now, in px down (0 where the browser has no separate translate property). */
+const glideY = (el: HTMLElement) => parseFloat((getComputedStyle(el).translate || "").split(" ")[1]) || 0;
 /** Stop the moves on these elements, all but a glide: that one runs on to its end alongside whatever comes next. */
 const halt = (...els: (HTMLElement | null)[]) =>
   els.forEach((el) =>
@@ -357,6 +359,9 @@ const halt = (...els: (HTMLElement | null)[]) =>
 function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number, to: number, v = 0) {
   const h = sheet.offsetHeight;
   const leaving = to > h; // on the way out it only has to get out of sight, not settle
+  // a glide still lifting the sheet runs on alongside (halt): on the way out, go that much further, so it ends out of sight
+  const lift = leaving ? Math.max(0, -glideY(sheet)) : 0;
+  if (leaving) to += lift;
   const shade = (y: number) => ({ opacity: 1 - Math.min(1, Math.max(0, y / h)) });
   if (reduced()) {
     // no travel and no bounce: it fades in or out where it stands, or eases back after a drag, in a moment
@@ -376,7 +381,7 @@ function springSheet(sheet: HTMLElement, scrim: HTMLElement | null, from: number
     const t = i / 60;
     const x = (x0 + (v + STIFF * x0) * t) * Math.exp(-STIFF * t);
     ys.push(to + x);
-    if (leaving ? to + x >= h : i > 2 && Math.abs(x) < 0.5 && Math.abs(v * t) * Math.exp(-STIFF * t) < 0.5) break;
+    if (leaving ? to + x >= h + lift : i > 2 && Math.abs(x) < 0.5 && Math.abs(v * t) * Math.exp(-STIFF * t) < 0.5) break;
   }
   if (!leaving) ys.push(to);
   const o = { duration: (ys.length - 1) * (1000 / 60), fill: leaving ? ("forwards" as const) : ("none" as const) };
@@ -491,6 +496,7 @@ let epoch = 0; // moves whenever a save starts or ends: a read that overlapped o
 let pending = 0; // saves on their way
 let failed = false; // a save did not arrive, so the screen may show more than the server has (until the next read)
 let writing: Promise<unknown> = Promise.resolve();
+let queued: Promise<unknown> = Promise.resolve(); // the last change sent through queue()
 let keeping: ReturnType<typeof setTimeout> | undefined;
 /** Save something. Reads wait for it, so a refresh can never put back what was just changed. */
 function save<T>(send: () => Promise<T>) {
@@ -512,6 +518,13 @@ function save<T>(send: () => Promise<T>) {
       () => done(false),
     ),
   ]);
+  return sent;
+}
+
+/** Send a change once the ones before it are back, so two quick changes can't arrive the wrong way round (also across screens). */
+function queue<T>(send: () => Promise<T>) {
+  const sent = save(() => queued.then(send));
+  queued = sent.catch(() => {});
   return sent;
 }
 
@@ -840,13 +853,6 @@ function Schedule({
   const scrimEl = useRef<HTMLButtonElement>(null);
   const closing = useRef(false);
   const afterClose = useRef<(() => void)[]>([]);
-  const saving = useRef<Promise<unknown>>(Promise.resolve());
-  /** Send a change once the ones before it are back, so two quick changes can't arrive the wrong way round. */
-  const queue = <T,>(send: () => Promise<T>) => {
-    const sent = save(() => saving.current.then(send));
-    saving.current = sent.catch(() => {});
-    return sent;
-  };
   // the sheet leaves on the same spring it arrived on, starting from wherever it is and at the finger's speed
   const closeSheet = (after?: () => void, v = 0) => {
     const el = sheetEl.current;
@@ -885,13 +891,14 @@ function Schedule({
     if (!el || !h || !h0 || Math.abs(h - h0) < 1 || closing.current) return;
     // a glide still on its way: the new one starts from where that one has got to
     const was = el.getAnimations().filter((a) => a.id === GLIDE);
-    const dy = h - h0 + (was.length ? parseFloat(getComputedStyle(el).translate.split(" ")[1]) || 0 : 0);
+    const dy = h - h0 + (was.length ? glideY(el) : 0);
     was.forEach((a) => a.cancel());
     const o = { id: GLIDE, duration: reduced() ? 1 : 380, easing: E_OUT };
     el.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], o);
-    if (dy < -60) {
-      // lifted off the edge by more than its colour reaches below it (60px, globals.css): it reaches far enough for now
-      const s = (-dy - 60) / 2;
+    if (dy < 0) {
+      // lifted off the edge: for now its colour reaches below it that much further than its usual 60px (globals.css),
+      // which still covers a finger pulling it up meanwhile
+      const s = -dy / 2;
       const fill = `0 ${60 + s}px 0 ${s}px ${getComputedStyle(el).backgroundColor}`;
       el.animate({ boxShadow: [fill, fill] }, o);
     }
@@ -966,7 +973,7 @@ function Schedule({
     if (!el || !scrim || closing.current || el.scrollTop > 0) return;
     const y0 = sheetY(el);
     if (y0 > 0.5) {
-      // caught while it is still on its way up: it stops under the finger
+      // caught while it is still on its way up: the spring stops under the finger (a glide runs on to its end)
       halt(el, scrim);
       el.style.transform = `translateY(${y0}px)`;
       scrim.style.opacity = String(1 - y0 / el.offsetHeight);
