@@ -998,7 +998,7 @@ function Schedule({
 
   const share = async (d: string) => {
     const r = ROOMS.find((x) => x.id === conf.get(d));
-    const text = r ? notice(fmt(d, true), r, location.origin) : `[UJR 합주] ${fmt(d, true)} 19:00–21:00\n${location.origin}`;
+    const text = r ? notice(fmt(d, false), r, location.origin) : `🎸 UJR 합주 확정\n${fmt(d, false)} 19:00–21:00\n\n${location.origin}`;
     try {
       if (navigator.share) await navigator.share({ text });
       else {
