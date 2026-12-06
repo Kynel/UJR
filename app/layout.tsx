@@ -9,6 +9,9 @@ const asta = localFont({ src: "./fonts/AstaSans-KR.woff2", weight: "300 800", di
 export const metadata: Metadata = {
   title: "UJR",
   description: "UJR 합주 일정",
+  // the band's own page, with members' names on it: kept out of search results
+  robots: { index: false, follow: false },
+  appleWebApp: { title: "UJR", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
