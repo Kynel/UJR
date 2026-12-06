@@ -12,10 +12,13 @@ const PLACES = [
 export const naverMap = (studio: number) => `https://map.naver.com/p/entry/place/${PLACES[studio][0]}`;
 export const kakaoMap = (studio: number) => `https://map.kakao.com/link/map/${PLACES[studio][1]}`;
 
+/** Each studio in the shared message's map links: /kakao/soundcity, /naver/soundcity (app/kakao, app/naver). */
+const SLUGS = ["beathub", "soundcity", "bijou"] as const;
+export const studioOf = (slug: string) => (SLUGS as readonly string[]).indexOf(slug);
+
 /**
  * The message the leader shares to the group chat once a rehearsal is booked: when, where, and the studio on both maps.
- * KakaoTalk previews the first link in a message, and a Kakao Map place page previews as a map of the studio
- * with its name and address, so that link comes first.
+ * The map links go through this site, so the chat shows no preview card for them (lib/maplink.ts).
  */
 export function notice(date: string, r: Room, site: string): string {
   return [
@@ -24,9 +27,9 @@ export function notice(date: string, r: Room, site: string): string {
     r.label ? `${STUDIOS[r.studio]} · ${r.label}` : STUDIOS[r.studio],
     "",
     "카카오맵",
-    `https://place.map.kakao.com/${PLACES[r.studio][1]}`,
+    `${site}/kakao/${SLUGS[r.studio]}`,
     "네이버 지도",
-    naverMap(r.studio),
+    `${site}/naver/${SLUGS[r.studio]}`,
     "",
     site,
   ].join("\n");
