@@ -12,28 +12,16 @@ const PLACES = [
 export const naverMap = (studio: number) => `https://map.naver.com/p/entry/place/${PLACES[studio][0]}`;
 export const kakaoMap = (studio: number) => `https://map.kakao.com/link/map/${PLACES[studio][1]}`;
 
-/** How to find each studio, as its Naver booking page puts it. */
-const FIND = [
-  { address: "서울 서초구 효령로33길 59", way: "방배역 4번 출구 → e편한세상아파트 앞 지니헤어 건물 → 미용실 옆 오른쪽 통로로 지하", phone: "010-2979-4901" },
-  { address: "서울 서초구 효령로31길 48", way: "방배역 3번 출구 → 올리브영 골목 → 이마트24 삼거리에서 내방역 방향 100m → 교촌치킨 건물 지하 1층", phone: "010-3036-1636" },
-  { address: "서울 서초구 방배로 60", way: "방배역 1번 출구 → 직진 1분 → 광찬빌딩(1층 서점·미술학원) 지하 1층", phone: "010-2439-2028" },
-] as const;
-
 /**
- * The message the leader shares to the group chat once a rehearsal is booked: when, where, and how to get there.
+ * The message the leader shares to the group chat once a rehearsal is booked: when, where, and the studio on both maps.
  * KakaoTalk previews the first link in a message, and a Kakao Map place page previews as a map of the studio
  * with its name and address, so that link comes first.
  */
 export function notice(date: string, r: Room, site: string): string {
-  const f = FIND[r.studio];
   return [
-    "🎸 UJR 합주 확정",
+    "🎸 UJR 합주 일정",
     `${date} 19:00–21:00`,
     r.label ? `${STUDIOS[r.studio]} · ${r.label}` : STUDIOS[r.studio],
-    "",
-    `📍 ${f.address}`,
-    `🚇 ${f.way}`,
-    `📞 ${f.phone}`,
     "",
     "카카오맵",
     `https://place.map.kakao.com/${PLACES[r.studio][1]}`,
