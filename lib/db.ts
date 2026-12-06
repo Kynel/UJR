@@ -11,3 +11,9 @@ export function db() {
   client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   return client;
 }
+
+/** The answer when the database failed: the details go to the server's log, not to the page. */
+export function failed(error: unknown) {
+  console.error(error);
+  return Response.json({ error: "server error" }, { status: 500 });
+}

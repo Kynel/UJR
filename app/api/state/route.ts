@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { db } from "@/lib/db";
+import { db, failed } from "@/lib/db";
 import { kstDay, RANGE_DAYS } from "@/lib/rooms";
 
 export async function GET() {
@@ -15,7 +15,7 @@ export async function GET() {
     s.from("meta").select("value").eq("key", "polled_at").maybeSingle(),
   ]);
   const err = members.error ?? availability.error ?? slots.error ?? rehearsals.error ?? meta.error;
-  if (err) return Response.json({ error: err.message }, { status: 500 });
+  if (err) return failed(err);
   return Response.json({
     today: from,
     members: members.data,

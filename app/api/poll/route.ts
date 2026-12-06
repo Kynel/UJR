@@ -24,6 +24,7 @@ async function run() {
     // a room Naver did not answer for keeps its last rows; the others are up to date
     return Response.json({ ok: true, rows: rows.length, polledAt, ...(failed.length ? { failed } : {}) });
   } catch (e) {
+    console.error(e);
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }
 }

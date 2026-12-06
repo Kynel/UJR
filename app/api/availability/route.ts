@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { db, failed } from "@/lib/db";
 import { inRange } from "@/lib/rooms";
 
 export async function POST(request: Request) {
@@ -11,6 +11,6 @@ export async function POST(request: Request) {
   const { error } = body.on
     ? await s.from("availability").upsert({ member_id: memberId, day })
     : await s.from("availability").delete().eq("member_id", memberId).eq("day", day);
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return failed(error);
   return Response.json({ ok: true });
 }
