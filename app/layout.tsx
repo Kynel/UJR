@@ -7,11 +7,13 @@ import "./globals.css";
 const asta = localFont({ src: "./fonts/AstaSans-KR.woff2", weight: "300 800", display: "swap", variable: "--font-asta", adjustFontFallback: false });
 
 export const metadata: Metadata = {
-  title: "UJR",
-  description: "UJR 합주 일정",
-  // the band's own page, with members' names on it: kept out of search results
+  // the list of bands; a band's own page has the band's name (app/[band]/page.tsx)
+  title: "합주 일정",
+  description: "밴드 합주 일정",
+  // members' names are on these pages: kept out of search results
   robots: { index: false, follow: false },
   appleWebApp: { title: "UJR", statusBarStyle: "default" },
+  icons: { apple: "/ujr-apple.png" },
 };
 
 export const viewport: Viewport = {
@@ -24,8 +26,10 @@ export const viewport: Viewport = {
   colorScheme: "only light",
 };
 
-// ask for the schedule while the scripts are still on their way (picked up by fetchState in ui.tsx)
-const EARLY = `window.__state=fetch("/api/state",{cache:"no-store"}).then(function(r){return r.ok?r.text():null},function(){return null})`;
+// Ask for the schedule while the scripts are still on their way (picked up by fetchState in ui.tsx). The band is the one
+// in the address (/niwaka), else the one this device was last in, else UJR on a device with a profile from before there
+// were bands (firstBand in ui.tsx); on the list of bands there is nothing to ask for yet.
+const EARLY = `try{var m=/^\\/([a-z0-9]+)$/.exec(location.pathname),s=localStorage.getItem("ujr.band"),b=m?m[1]:s?JSON.parse(s):localStorage.getItem("ujr.me")?"ujr":null;if(b)window.__state={band:b,text:fetch("/api/state?band="+encodeURIComponent(b),{cache:"no-store"}).then(function(r){return r.ok?r.text():null},function(){return null})}}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

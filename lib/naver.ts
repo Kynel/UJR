@@ -1,4 +1,4 @@
-import { ROOMS, RANGE_DAYS, kstDay, type Room } from "./rooms";
+import { RANGE_DAYS, hoursKey, kstDay, roomsOf, type Band, type Room } from "./rooms";
 
 const QUERY = `query hourlySchedule($scheduleParams: ScheduleParams){ schedule(input:$scheduleParams){ bizItemSchedule{ hourly{ unitStartTime unitBookingCount unitStock isBusinessDay isSaleDay isUnitSaleDay isUnitBusinessDay } } } }`;
 
@@ -12,8 +12,8 @@ type Unit = {
   isUnitBusinessDay: boolean;
 };
 
-/** For one room: day -> whether every unit in 19:00–21:00 can be booked. */
-async function pollRoom(room: Room, from: string, to: string, signal: AbortSignal): Promise<Map<string, boolean>> {
+/** For one room: day -> whether every unit in the hours `h0`–`h1` can be booked. */
+async function pollRoom(room: Room, from: string, to: string, [h0, h1]: [number, number], signal: AbortSignal): Promise<Map<string, boolean>> {
   const res = await fetch("https://booking.naver.com/graphql?opName=hourlySchedule", {
     method: "POST",
     headers: {
@@ -43,42 +43,47 @@ async function pollRoom(room: Room, from: string, to: string, signal: AbortSigna
   const hourly: Unit[] | null = json?.data?.schedule?.bizItemSchedule?.hourly ?? null;
   if (!hourly) throw new Error(`naver ${room.id}: no schedule in response`);
 
-  const seen = new Map<string, { n: number; ok: boolean }>();
+  const seen = new Map<string, { at: Set<number>; ok: boolean }>(); // per day: the hours it sells, and whether all of them are free
   for (const u of hourly) {
     const [day, time] = u.unitStartTime.split(" ");
     const hour = Number(time.slice(0, 2));
-    if (hour < 19 || hour >= 21) continue;
+    if (hour < h0 || hour >= h1) continue;
     const free = u.unitBookingCount < u.unitStock && u.isUnitSaleDay && u.isUnitBusinessDay && u.isSaleDay && u.isBusinessDay;
-    const cur = seen.get(day) ?? { n: 0, ok: true };
-    seen.set(day, { n: cur.n + 1, ok: cur.ok && free });
+    const cur = seen.get(day) ?? { at: new Set<number>(), ok: true };
+    seen.set(day, { at: cur.at.add(hour), ok: cur.ok && free });
   }
   const out = new Map<string, boolean>();
   for (let i = 0; i < RANGE_DAYS; i++) {
     const day = kstDay(i);
     const s = seen.get(day);
-    out.set(day, !!s && s.n > 0 && s.ok);
+    out.set(day, !!s && s.at.size === h1 - h0 && s.ok); // every hour has to be there: one the studio does not sell is not free
   }
   return out;
 }
 
+type Slot = { room: string; day: string; hours: string; open: boolean };
+
 /**
- * Every room's evenings across the range. A room Naver does not answer for in time is left out, with its reason in
- * `failed`, so the rooms that did answer are still brought up to date (the left-out room keeps what it had).
+ * The evenings (the band's hours) of every room the band can use, across the range. A room Naver does not answer for in
+ * time is left out, with its reason in `failed`, so the rooms that did answer are still brought up to date (the left-out
+ * room keeps what it had).
  */
-export async function pollAll(wait = 25_000): Promise<{ rows: { room: string; day: string; open: boolean }[]; failed: { room: string; reason: string }[] }> {
+export async function pollAll(band: Band, wait = 25_000): Promise<{ rows: Slot[]; failed: { room: string; reason: string }[] }> {
   const from = kstDay(0);
   const to = kstDay(RANGE_DAYS - 1);
+  const rooms = roomsOf(band);
+  const hours = hoursKey(band);
   const signal = AbortSignal.timeout(wait); // all the rooms together, within the function's time limit
   // one request at a time: Naver rejects bursts
-  const rows: { room: string; day: string; open: boolean }[] = [];
+  const rows: Slot[] = [];
   const failed: { room: string; reason: string }[] = [];
   // a different room goes first every half hour: when Naver is slow and time runs out, it is not always the same rooms that miss out
-  const first = Math.floor(Date.now() / 1_800_000) % ROOMS.length;
-  for (const r of [...ROOMS.slice(first), ...ROOMS.slice(0, first)]) {
+  const first = rooms.length && Math.floor(Date.now() / 1_800_000) % rooms.length;
+  for (const r of [...rooms.slice(first), ...rooms.slice(0, first)]) {
     try {
       // one room that stalls gives up on its own, leaving time for the rooms after it
-      const m = await pollRoom(r, from, to, AbortSignal.any([signal, AbortSignal.timeout(8_000)]));
-      for (const [day, open] of m) rows.push({ room: r.id, day, open });
+      const m = await pollRoom(r, from, to, band.hours, AbortSignal.any([signal, AbortSignal.timeout(8_000)]));
+      for (const [day, open] of m) rows.push({ room: r.id, day, hours, open });
     } catch (e) {
       const reason = e instanceof Error && e.message.startsWith("naver ") ? e.message : `naver ${r.id}: ${e instanceof Error ? e.name : String(e)}`;
       failed.push({ room: r.id, reason });

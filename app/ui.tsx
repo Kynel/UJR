@@ -2,10 +2,11 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { RANGE_DAYS as RANGE, ROOMS, STUDIOS, bookUrl, kakaoMap, kstDay, naverMap, notice, type Room } from "@/lib/rooms";
+import { BANDS, RANGE_DAYS as RANGE, STUDIOS, bandOf, bookUrl, hoursText, kakaoMap, kstDay, naverMap, notice, roomsOf, type Band, type Room } from "@/lib/rooms";
 
 type Member = { id: string; name: string; icon: string; is_leader: boolean };
 type State = {
+  band?: string; // whose schedule this is (a copy kept from before there were bands has none, and is UJR's)
   today: string;
   members: Member[];
   availability: { member_id: string; day: string }[];
@@ -81,8 +82,10 @@ const KNOB = { width: 38, height: 38, flexShrink: 0, borderRadius: "50%", displa
 function Place({ room, small = false }: { room: Room; small?: boolean }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: small ? 14 : 16, color: small ? "var(--sub)" : "var(--ink)" }}>
-        {room.name}
+      {/* on a narrow screen a long studio name gives way, so which room it is always shows */}
+      <span style={{ flex: 1, minWidth: 0, display: "flex", fontSize: small ? 14 : 16, color: small ? "var(--sub)" : "var(--ink)" }}>
+        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{STUDIOS[room.studio].name}</span>
+        {room.label && <span style={{ flexShrink: 0, whiteSpace: "pre" }}> {room.label}</span>}
       </span>
       <Out href={naverMap(room.studio)} aria-label="네이버 지도" className="ups press t" style={KNOB}>
         <MapMark kind="naver" />
@@ -434,7 +437,7 @@ const store = {
   get<T>(key: string, fallback: T): T {
     try {
       const v = localStorage.getItem(key);
-      return v ? (JSON.parse(v) as T) : fallback;
+      return v ? (JSON.parse(v) as T) : fallback; // (a stored null is read as null, not as the fallback)
     } catch {
       return fallback;
     }
@@ -448,8 +451,11 @@ const store = {
 
 /* ---------- shared state ----------
    Kept outside React so the copy saved on the last visit can be shown on the very first paint,
-   before the server has answered. */
+   before the server has answered. It holds one band's schedule at a time: the band being looked at. */
 const SAVED = "ujr.state.1";
+// UJR was the only band at first, so what a device keeps for it is still under the first names
+const savedKey = (band: string) => (band === "ujr" ? SAVED : `${SAVED}.${band}`);
+const meKey = (band: string) => (band === "ujr" ? "ujr.me" : `ujr.me.${band}`);
 const readState = (text: string | null): State | null => {
   try {
     const v = text ? (JSON.parse(text) as State) : null;
@@ -459,6 +465,7 @@ const readState = (text: string | null): State | null => {
   }
 };
 const live = {
+  band: null as string | null, // the band being looked at; none on the list of bands
   state: null as State | null,
   text: "", // the server answer `state` came from; "" once something was changed on this device
   subs: new Set<() => void>(),
@@ -467,21 +474,25 @@ const live = {
     live.text = text;
     live.subs.forEach((f) => f());
   },
-};
-if (typeof window !== "undefined") {
-  try {
-    const text = localStorage.getItem(SAVED);
+  /** Look at another band (or none): its copy from the last visit shows until the server answers. */
+  open(band: string | null) {
+    live.band = band;
+    epoch++; // an answer on its way is about the band before
+    let text: string | null = null;
+    try {
+      text = band && localStorage.getItem(savedKey(band));
+    } catch {}
     const saved = readState(text);
     // the copy may be from an earlier day: the date is then the device's (Korea time), the rest waits for the server
     const now = kstDay();
     if (saved && saved.today >= now) live.put(saved, text ?? "");
-    else if (saved) live.put({ ...saved, today: now });
-  } catch {}
-}
+    else live.put(saved && { ...saved, today: now });
+  },
+};
 /** Keep what is on screen for the next visit. */
 const keep = (text = JSON.stringify(live.state)) => {
   try {
-    localStorage.setItem(SAVED, text);
+    if (live.band && live.state) localStorage.setItem(savedKey(live.band), text);
   } catch {}
 };
 const subscribe = (f: () => void) => {
@@ -498,6 +509,18 @@ let failed = false; // a save did not arrive, so the screen may show more than t
 let writing: Promise<unknown> = Promise.resolve();
 let queued: Promise<unknown> = Promise.resolve(); // the last change sent through queue()
 let keeping: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * The band a visit starts in: the one in the address (/niwaka), else where this device was last: in a band, or on the
+ * list of bands (none). A device that has a profile from before there were bands was in UJR.
+ */
+function firstBand(): string | null {
+  if (typeof window === "undefined") return null;
+  const at = bandOf(location.pathname.slice(1));
+  const last = store.get<string | null | undefined>("ujr.band", undefined);
+  return (at ?? (last === undefined && store.get<string | null>("ujr.me", null) ? BANDS[0] : bandOf(last)))?.id ?? null;
+}
+live.open(firstBand());
 /** Save something. Reads wait for it, so a refresh can never put back what was just changed. */
 function save<T>(send: () => Promise<T>) {
   epoch++;
@@ -529,15 +552,15 @@ function queue<T>(send: () => Promise<T>) {
 }
 
 /** The current state as the server sent it. The page starts this request before any script has loaded. */
-async function fetchState() {
-  const w = window as { __state?: Promise<string | null> };
-  const early = w.__state;
+async function fetchState(band: string) {
+  const w = window as { __state?: { band: string; text: Promise<string | null> } };
+  const early = w.__state?.band === band ? w.__state.text : null;
   w.__state = undefined;
   // neither the early request nor a new one is waited on for ever: a stalled read fails, and is tried again
   const late = early && (await Promise.race([early, new Promise<null>((done) => setTimeout(() => done(null), 10_000))]));
-  const text = late || (await (await fetch("/api/state", { cache: "no-store", signal: deadline(10_000) })).text());
+  const text = late || (await (await fetch(`/api/state?band=${band}`, { cache: "no-store", signal: deadline(10_000) })).text());
   const next = readState(text);
-  if (!next) throw new Error("불러오지 못했어요");
+  if (!next || (next.band ?? "ujr") !== band) throw new Error("불러오지 못했어요");
   return { next, text };
 }
 
@@ -561,8 +584,11 @@ export default function App() {
     () => null,
   );
   const font = useFont();
-  const [meId, setMeId] = useState<string | null>(() => store.get<string | null>("ujr.me", null));
-  const [screen, setScreen] = useState<"pick" | "new" | "edit" | "main">(() => (store.get<string | null>("ujr.me", null) ? "main" : "pick"));
+  const [bandId, setBandId] = useState(() => live.band);
+  const band = bandOf(bandId);
+  const mine = (b: string | null) => (b ? store.get<string | null>(meKey(b), null) : null); // the profile this device last used in a band
+  const [meId, setMeId] = useState<string | null>(() => mine(live.band));
+  const [screen, setScreen] = useState<"band" | "pick" | "new" | "edit" | "main">(() => (!live.band ? "band" : mine(live.band) ? "main" : "pick"));
   const [editId, setEditId] = useState<string | null>(null);
   const [toast, setToast] = useState({ msg: "", out: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -576,14 +602,17 @@ export default function App() {
     }, 2400);
   }, []);
 
+  const reads = useRef(() => {}); // starts the first read of a band that was just opened
+  const [stuck, setStuck] = useState(false); // the band on screen could not be read and there is nothing of it to show: the way back is offered
   /** Read the schedule; false if it could not be read. */
   const load = useCallback(async () => {
     try {
       for (let i = 0; i < 4; i++) {
         while (pending) await writing; // every save on its way, also the ones started during the wait
         const at = epoch;
-        const { next, text } = await fetchState();
-        if (at !== epoch) continue; // a save crossed this read: ask again
+        if (!live.band) return false; // on the list of bands there is nothing to read
+        const { next, text } = await fetchState(live.band);
+        if (at !== epoch) continue; // a save crossed this read, or another band was opened: ask again
         failed = false;
         if (text !== live.text) {
           live.put(next, text);
@@ -602,11 +631,17 @@ export default function App() {
     let wait: ReturnType<typeof setTimeout> | undefined;
     // the first read; while there is nothing to show, it says so once and tries again soon, not only at the minute's refresh
     async function read(tries: number) {
-      if (gone || (await load()) || live.state) return;
+      const b = live.band;
+      if (gone || !b || (await load()) || live.state || live.band !== b) return;
       if (tries === 0) say("불러오지 못했어요");
-      wait = setTimeout(() => live.state || read(tries + 1), Math.min(2000 * 2 ** tries, 15_000));
+      setStuck(true);
+      wait = setTimeout(() => live.state || live.band !== b || read(tries + 1), Math.min(2000 * 2 ** tries, 15_000));
     }
     const first = setTimeout(() => read(0), 0);
+    reads.current = () => {
+      clearTimeout(wait);
+      read(0);
+    };
     const onFocus = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onFocus);
     window.addEventListener("online", load);
@@ -623,16 +658,52 @@ export default function App() {
     };
   }, [load, say]);
 
+  useEffect(() => {
+    // arriving by a band's address on a device with a profile in it: that band is where the device is from now on
+    if (live.band && store.get<string | null>(meKey(live.band), null)) store.set("ujr.band", live.band);
+  }, []);
+
   const me = data?.members.find((m) => m.id === meId) ?? null;
-  // a saved profile that no longer exists sends the person back to the picker
-  const view = screen === "main" && data && !me ? "pick" : screen;
+  // without a band there is only the list of bands; a saved profile that no longer exists sends the person back to the picker
+  const view = !band ? "band" : screen === "main" && data && !me ? "pick" : screen;
 
   const enter = (id: string) => {
-    store.set("ujr.me", id);
+    if (bandId) store.set(meKey(bandId), id);
+    store.set("ujr.band", bandId); // the band a profile was chosen in is where this device is from now on
     setMeId(id);
     setScreen("main");
   };
   const go = (s: typeof screen, icon?: Element | null) => swap(() => setScreen(s), icon);
+  /** Open a band, straight to its schedule when this device has a profile in it; or go back to the list of bands. */
+  const openBand = (id: string | null) => {
+    store.set("ujr.band", id);
+    live.open(id);
+    setStuck(false);
+    setBandId(id);
+    setMeId(mine(id));
+    setScreen(!id ? "band" : mine(id) ? "main" : "pick");
+    // the address says which band this is, so it can be passed on or kept as it is
+    try {
+      history.replaceState(null, "", id ? `/${id}` : "/");
+    } catch {}
+    if (id) reads.current();
+  };
+  // The page's name, and what a phone takes when the page is added to its home screen (name, icon, where it opens),
+  // follow the band on screen: the address changes without the page being fetched again, so its head has to be told.
+  useEffect(() => {
+    document.title = band?.name ?? "합주 일정";
+    const b = band ?? BANDS[0];
+    document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", b.name);
+    document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", `/${b.id}-apple.png`);
+    document.querySelector('link[rel="manifest"]')?.setAttribute("href", band ? `/${band.id}/app.webmanifest` : "/manifest.webmanifest");
+  }, [band]);
+  // a change that comes back after its band was left is not shown on the band opened since
+  const setBandData = useCallback<typeof setData>(
+    (next) => {
+      if (live.band === bandId) setData(next);
+    },
+    [bandId],
+  );
 
   return (
     <div style={{ height: "100dvh", display: "flex", justifyContent: "center", background: "var(--bg)" }}>
@@ -648,10 +719,22 @@ export default function App() {
           paddingTop: "env(safe-area-inset-top)",
         }}
       >
-        {!data || !font ? null : view === "pick" ? (
+        {!font ? null : view === "band" || !band ? (
+          <Screen key="band"><Bands onPick={(id) => swap(() => openBand(id))} /></Screen>
+        ) : !data ? (
+          // Nothing of the band to show yet. Someone choosing a profile sees the band's name and the way back at once, and
+          // the profiles join them; a device with a profile here waits for its schedule, and gets the way back if that fails.
+          screen === "pick" ? (
+            <Screen key="pick"><Picker band={band} members={null} meId={null} onBack={() => swap(() => openBand(null))} onPick={() => {}} onNew={() => {}} onEdit={() => {}} /></Screen>
+          ) : (
+            stuck && <Screen key="wait"><Waiting band={band} onBack={() => swap(() => openBand(null))} /></Screen>
+          )
+        ) : view === "pick" ? (
           <Screen key="pick"><Picker
+            band={band}
             members={data.members}
             meId={meId}
+            onBack={() => swap(() => openBand(null))}
             onPick={(id, icon) => swap(() => enter(id), icon)}
             onNew={() => go("new")}
             onEdit={(id) => swap(() => {
@@ -661,25 +744,31 @@ export default function App() {
           /></Screen>
         ) : view === "edit" && data.members.some((m) => m.id === editId) ? (
           <Screen key="edit"><NewProfile
+            band={band}
             member={data.members.find((m) => m.id === editId)}
+            leader={me?.is_leader ? me : undefined}
             onBack={() => go("pick")}
             onDone={(m) => swap(() => {
-              setData((d) => (d ? { ...d, members: d.members.map((x) => (x.id === m.id ? m : x)) } : d));
+              // a member who was handed the band is now its only leader
+              setBandData((d) => (d ? { ...d, members: d.members.map((x) => (x.id === m.id ? m : m.is_leader && x.is_leader ? { ...x, is_leader: false } : x)) } : d));
               setScreen("pick");
             })}
+            reload={load}
             say={say}
           /></Screen>
         ) : view === "new" ? (
           <Screen key="new"><NewProfile
+            band={band}
             onBack={() => go("pick")}
             onDone={(m) => swap(() => {
-              setData((d) => (d ? { ...d, members: [...d.members.filter((x) => x.id !== m.id), m] } : d));
+              setBandData((d) => (d ? { ...d, members: [...d.members.filter((x) => x.id !== m.id), m] } : d));
               enter(m.id);
             })}
+            reload={load}
             say={say}
           /></Screen>
         ) : me ? (
-          <Screen key="main"><Schedule data={data} setData={setData} me={me} reload={load} say={say} onProfile={(icon) => go("pick", icon)} /></Screen>
+          <Screen key="main"><Schedule band={band} data={data} setData={setBandData} me={me} reload={load} say={say} onProfile={(icon) => go("pick", icon)} /></Screen>
         ) : null}
         {toast.msg && (
           <div
@@ -713,25 +802,64 @@ function Screen({ children }: { children: React.ReactNode }) {
   );
 }
 
+/* ---------- 0. the bands ---------- */
+function Bands({ onPick }: { onPick: (id: string) => void }) {
+  return (
+    <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "96px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
+      <div className="rise" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.1 }}>합주 일정</div>
+        <div style={{ fontSize: 16, color: "var(--sub)" }}>어느 밴드인가요?</div>
+      </div>
+      <div className="rise" style={{ "--i": 1, display: "flex", flexDirection: "column", gap: 18 } as React.CSSProperties}>
+        {BANDS.map((b) => (
+          <Btn key={b.id} type="button" onClick={() => onPick(b.id)} className="ups press t" style={{ height: 68, flexShrink: 0, padding: "0 16px 0 24px", borderRadius: 20, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 18, fontWeight: 600, letterSpacing: -0.1 }}>{b.name}</span>
+            <span style={{ color: "var(--faint)", display: "flex" }}>
+              <Icon name="fwd" size={18} sw={2} />
+            </span>
+          </Btn>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- a band that could not be read yet: its name, and the way back to the bands (it is tried again meanwhile) ---------- */
+function Waiting({ band, onBack }: { band: Band; onBack: () => void }) {
+  return (
+    <div style={{ flex: 1, padding: "16px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
+      <Btn type="button" aria-label="밴드 바꾸기" onClick={onBack} className="ups press t rise" style={{ width: 40, height: 40, flexShrink: 0, margin: "0 0 -4px -4px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Icon name="back" size={18} sw={2} />
+      </Btn>
+      <div className="rise" style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.1 }}>{band.name}</div>
+    </div>
+  );
+}
+
 /* ---------- 1. profile picker ---------- */
-function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; meId: string | null; onPick: (id: string, icon: Element | null) => void; onNew: () => void; onEdit: (id: string) => void }) {
+function Picker({ band, members, meId, onBack, onPick, onNew, onEdit }: { band: Band; members: Member[] | null; meId: string | null; onBack: () => void; onPick: (id: string, icon: Element | null) => void; onNew: () => void; onEdit: (id: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [carried] = useState(() => carrying); // a profile icon is on its way here from the schedule
   return (
-    <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "96px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
+    <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "16px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
+      {/* back to the bands; the title below stays where it always was */}
+      <Btn type="button" aria-label="밴드 바꾸기" onClick={onBack} className="ups press t rise" style={{ width: 40, height: 40, flexShrink: 0, margin: "0 0 -4px -4px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Icon name="back" size={18} sw={2} />
+      </Btn>
       <div className="rise" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.1 }}>UJR</div>
+          <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.1 }}>{band.name}</div>
           <div style={{ fontSize: 16, color: "var(--sub)" }}>{editing ? "누구를 수정할까요?" : "누가 들어오나요?"}</div>
         </div>
-        {members.length > 0 && (
+        {members && members.length > 0 && (
           <Btn type="button" aria-label="프로필 수정" aria-pressed={editing} onClick={() => setEditing(!editing)} className={`t ${editing ? "sel" : "ups press"}`} style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: editing ? "var(--ink)" : "var(--sub)" }}>
             <Icon name="edit" size={17} />
           </Btn>
         )}
       </div>
       {/* with an icon travelling in from the schedule, the grid only fades: the icon has to land exactly where it will sit */}
-      <div className="rise" style={{ "--i": 1, "--rise": carried ? "0px" : undefined, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" } as React.CSSProperties}>
+      {/* (while the band is still being read there are no profiles to show, nor a way to add one: they arrive together) */}
+      {members && <div className="rise" style={{ "--i": 1, "--rise": carried ? "0px" : undefined, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "28px 12px" } as React.CSSProperties}>
         {members.map((m) => (
           <Btn
             key={m.id}
@@ -759,26 +887,32 @@ function Picker({ members, meId, onPick, onNew, onEdit }: { members: Member[]; m
           </span>
           <span style={{ fontSize: 15, color: "var(--sub)" }}>추가</span>
         </Btn>
-      </div>
+      </div>}
     </div>
   );
 }
 
 /* ---------- 1-1. new profile ---------- */
-function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: () => void; onDone: (m: Member) => void; say: (m: string) => void }) {
+function NewProfile({ band, member, leader, onBack, onDone, reload, say }: { band: Band; member?: Member; leader?: Member; onBack: () => void; onDone: (m: Member) => void; reload: () => void; say: (m: string) => void }) {
   const [icon, setIcon] = useState(member?.icon ?? "guitar");
   const [name, setName] = useState(member?.name ?? "");
   const [busy, setBusy] = useState(false);
+  // the band's leader, on their own device, can hand the band over to the member being edited
+  const from = member && leader && leader.id !== member.id && !member.is_leader ? leader : null;
+  const [lead, setLead] = useState(false);
   // a new profile's id is made here, once: tapped again after an answer that never came, the server finishes that one profile
   const [id] = useState(() => member?.id ?? globalThis.crypto?.randomUUID?.());
   const submit = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      onDone(await save(() => api("/api/members", member ? "PATCH" : "POST", { id, name, icon })));
+      const m: Member = await save(() => api("/api/members", member ? "PATCH" : "POST", { id, name, icon, band: band.id }));
+      if (from && lead) await save(() => api("/api/leader", "POST", { memberId: from.id, to: m.id }));
+      onDone(from && lead ? { ...m, is_leader: true } : m);
     } catch (e) {
       say(why(e, "저장하지 못했어요"));
       setBusy(false);
+      reload(); // of the two steps (the profile, then the band's leader) one may have been saved
     }
   };
   return (
@@ -820,7 +954,13 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
           className="in"
           style={{ height: 58, padding: "0 22px", border: 0, borderRadius: 18, outline: "none", fontSize: 18, fontWeight: 500, color: "var(--ink)" }}
         />
-        <Btn type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
+        {from && (
+          <Btn type="button" aria-pressed={lead} onClick={() => setLead(!lead)} style={{ marginTop: 12, height: 52, flexShrink: 0, padding: "0 18px 0 22px", display: "flex", alignItems: "center", fontSize: 16, textAlign: "left", color: lead ? "var(--ink)" : "var(--sub)", fontWeight: lead ? 600 : 400 }}>
+            <span style={{ marginRight: "auto" }}>밴드장 위임</span>
+            <span className={`knob t ${lead ? "sel" : "ups"}`} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
+          </Btn>
+        )}
+        <Btn type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: from ? 10 : 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
           {member ? "저장" : "만들기"}
         </Btn>
       </div>
@@ -830,6 +970,7 @@ function NewProfile({ member, onBack, onDone, say }: { member?: Member; onBack: 
 
 /* ---------- 2. schedule ---------- */
 function Schedule({
+  band,
   data,
   setData,
   me,
@@ -837,6 +978,7 @@ function Schedule({
   say,
   onProfile,
 }: {
+  band: Band;
   data: State;
   setData: React.Dispatch<React.SetStateAction<State | null>>;
   me: Member;
@@ -922,10 +1064,11 @@ function Schedule({
   const [day, setDay] = useState(today);
   const [room, setRoom] = useState<string | null>(null);
   const [spin, setSpin] = useState(false);
+  const rooms = useMemo(() => roomsOf(band), [band]); // the rooms of the band's studios
   const [std, setStd] = useState<boolean[]>(() => {
-    // the last studio is a fallback choice, so it starts switched off
+    // which studios the filter shows, for every studio there is (each band sees its own): a fallback choice starts switched off
     const saved = store.get<boolean[]>("ujr.std2", store.get<boolean[]>("ujr.std", []).slice(0, 2));
-    return STUDIOS.map((_, i) => saved[i] ?? i < 2);
+    return STUDIOS.map((studio, i) => saved[i] ?? studio.usual);
   });
   const [optional, setOptional] = useState<string[]>(() => store.get<string[]>("ujr.optional", [])); // members who do NOT have to come
 
@@ -939,13 +1082,25 @@ function Schedule({
   }, [data.availability]);
   const open = useMemo(() => new Set(data.slots.filter((s) => s.open).map((s) => `${s.room}|${s.day}`)), [data.slots]);
   const conf = useMemo(() => new Map(data.rehearsals.map((r) => [r.day, r.room])), [data.rehearsals]);
+  // A long list of rooms opens (and comes back after a booking is cancelled) with the chosen room in view: the buttons
+  // at the foot act on it, wherever in the list it is.
+  const listOpen = sheet === "day" && !conf.has(day);
+  useLayoutEffect(() => {
+    const el = sheetEl.current;
+    const row = listOpen ? el?.querySelector<HTMLElement>('button[aria-pressed="true"]') : null;
+    if (!el || !row) return;
+    // no further than it takes: the row comes to rest just above the buttons (the last 16px above them fade out)
+    const foot = el.querySelector<HTMLElement>("[data-foot]");
+    const over = row.getBoundingClientRect().bottom - ((foot ?? el).getBoundingClientRect()[foot ? "top" : "bottom"] - 16);
+    if (over > 0) el.scrollTop += over + 8;
+  }, [listOpen, day]);
 
   const mine = avail.get(me.id) ?? new Set<string>();
-  const openRooms = (d: string, filtered = true) => ROOMS.filter((r) => (!filtered || std[r.studio]) && open.has(`${r.id}|${d}`));
+  const openRooms = (d: string, filtered = true) => rooms.filter((r) => (!filtered || std[r.studio]) && open.has(`${r.id}|${d}`));
   const required = data.members.filter((m) => !optional.includes(m.id));
   const isCand = (d: string) => !conf.has(d) && openRooms(d).length > 0 && required.length > 0 && required.every((m) => avail.get(m.id)?.has(d));
-  // anything but the usual (the two main studios, everyone needed) leaves the filter button pressed in
-  const filtered = std.some((v, i) => v !== i < 2) || required.length < data.members.length;
+  // anything but the usual (the band's main studios, everyone needed) leaves the filter button pressed in
+  const filtered = band.studios.some((i) => std[i] !== STUDIOS[i].usual) || required.length < data.members.length;
 
   const months = useMemo(() => {
     const out: [number, number][] = [];
@@ -1090,7 +1245,7 @@ function Schedule({
     if (spin) return;
     setSpin(true);
     try {
-      await api("/api/poll", "POST", undefined, 40_000); // the server asks Naver room by room
+      await api(`/api/poll?band=${band.id}`, "POST", undefined, 65_000); // the server asks Naver room by room
     } catch {
       say("합주실 현황을 가져오지 못했어요");
     }
@@ -1103,7 +1258,7 @@ function Schedule({
   const [kept, setKept] = useState(liveNext);
   if (liveNext && (liveNext.day !== kept?.day || liveNext.room !== kept?.room)) setKept(liveNext);
   const next = liveNext ?? kept;
-  const nextRoom = next && ROOMS.find((r) => r.id === next.room);
+  const nextRoom = next && rooms.find((r) => r.id === next.room);
   const dday = next ? diffDays(next.day, today) : 0;
   const cands: string[] = [];
   for (let i = 0; i < RANGE && cands.length < 8; i++) {
@@ -1113,7 +1268,11 @@ function Schedule({
 
   // rows that just dropped out of the list stay mounted while they fold away;
   // the ones there when the screen opens arrive with it, later ones open their own space
-  const where = (d: string) => [...new Set(openRooms(d).map((r) => STUDIOS[r.studio]))].join(" · ");
+  // the studios with a free room that day; more than three would not fit on the line, so the first one stands for the rest
+  const where = (d: string) => {
+    const names = [...new Set(openRooms(d).map((r) => STUDIOS[r.studio].name))];
+    return names.length > 3 ? `${names[0]} 외 ${names.length - 1}곳` : names.join(" · ");
+  };
   const liveKey = cands.map((d) => `${d} ${where(d)}`).join(",");
   const [rows, setRows] = useState(() => cands.map((d) => ({ d, where: where(d), leaving: false, fresh: false })));
   const [seenKey, setSeenKey] = useState(liveKey);
@@ -1131,8 +1290,7 @@ function Schedule({
   }, [anyLeaving, seenKey]);
 
   const share = async (d: string) => {
-    const r = ROOMS.find((x) => x.id === conf.get(d));
-    const text = r ? notice(fmt(d, false), r, location.origin) : `🎸 UJR 합주 일정\n${fmt(d, false)} 19:00–21:00\n\n${location.origin}`;
+    const text = notice(band, fmt(d, false), rooms.find((x) => x.id === conf.get(d)), location.origin);
     if (navigator.share) {
       try {
         await navigator.share({ text });
@@ -1203,10 +1361,17 @@ function Schedule({
   const out = data.members.filter((m) => !avail.get(m.id)?.has(day)).map((m) => m.name);
   const dayRooms = openRooms(day); // free rooms in the studios the filter shows
   // the leader may have booked a room already, so a full room can still be picked by them
-  const pick = (me.is_leader ? ROOMS : dayRooms).find((r) => r.id === room) ?? dayRooms[0] ?? null;
+  const pick = (me.is_leader ? rooms : dayRooms).find((r) => r.id === room) ?? dayRooms[0] ?? null;
   // free rooms first; full ones are only listed for the leader, who may have booked one; the chosen room is always there
-  const listed = [...dayRooms, ...(me.is_leader ? ROOMS.filter((r) => !dayRooms.includes(r) && (std[r.studio] || r.id === pick?.id)) : [])];
-  const confRoom = ROOMS.find((r) => r.id === conf.get(day));
+  const listed = [...dayRooms, ...(me.is_leader ? rooms.filter((r) => !dayRooms.includes(r) && (std[r.studio] || r.id === pick?.id)) : [])];
+  // A band with many rooms sees them studio by studio, each studio's name above its rooms (the free ones, then the full
+  // ones the same way); the buttons stay at the foot of the sheet while the list moves under them.
+  const grouped = rooms.length > 12;
+  const foot: React.CSSProperties = grouped ? { position: "sticky", bottom: 0, margin: "0 -20px", padding: "4px 20px calc(24px + env(safe-area-inset-bottom))", background: "var(--bg)" } : { paddingTop: 4 };
+  // the rows fade out as they pass under the buttons; a tap on a row still showing through goes to the row
+  // (--bg without its opacity: "transparent" passes through grey in some browsers)
+  const fade = grouped && <span aria-hidden style={{ position: "absolute", left: 0, right: 0, top: -16, height: 16, pointerEvents: "none", background: "linear-gradient(to bottom, rgb(239 238 235 / 0), var(--bg))" }} />;
+  const confRoom = rooms.find((r) => r.id === conf.get(day));
 
   /** Show day `d` as booked in `chosen`, or as not booked. */
   const book = (d: string, chosen: string | null) =>
@@ -1254,7 +1419,7 @@ function Schedule({
           </span>
         </span>
         <span className="rise" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: "var(--meta)" }}>UJR</span>
+          <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1.2, color: "var(--meta)" }}>{band.name}</span>
           <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.1 }}>{me.name}</span>
         </span>
       </Btn>
@@ -1272,7 +1437,7 @@ function Schedule({
                   {dday === 0 ? "D-DAY" : `D-${dday}`}
                 </span>
               </span>
-              <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: -0.2, marginTop: 2 }}>{fmt(next.day, true)} 19:00</span>
+              <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: -0.2, marginTop: 2 }}>{fmt(next.day, true)} {band.hours[0]}:00</span>
             </Btn>
             <Btn type="button" aria-label="단톡방에 공유" onClick={() => share(next.day)} className="ups press t" style={{ width: 44, height: 44, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="share" size={20} />
@@ -1466,7 +1631,7 @@ function Schedule({
             onTouchEnd={onSheetEnd}
             onTouchCancel={onSheetEnd}
             className="sheet"
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "var(--bg)", borderRadius: "28px 28px 0 0", padding: "10px 20px calc(24px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: sheet === "day" ? 14 : 0, maxHeight: "86%", overflowY: "auto", overscrollBehavior: "contain" }}
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "var(--bg)", borderRadius: "28px 28px 0 0", padding: sheet === "day" && grouped ? "10px 20px 0" : "10px 20px calc(24px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: sheet === "day" ? 14 : 0, maxHeight: "86%", overflowY: "auto", overscrollBehavior: "contain" }}
           >
             <div style={{ alignSelf: "center", width: 36, height: 4, borderRadius: 2, background: "#D9D7D2", flexShrink: 0 }} />
             {sheet === "day" ? (
@@ -1474,37 +1639,43 @@ function Schedule({
                 <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 6 }}>
                   <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.2 }}>{fmt(day, true)}</div>
                   <div style={{ fontSize: 14, color: "var(--sub)" }}>
-                    19:00–21:00 · {isConf ? "확정" : out.length === 0 ? `${data.members.length}명 모두 가능` : `${out.join(", ")} 불가`}
+                    {hoursText(band)} · {isConf ? "확정" : out.length === 0 ? `${data.members.length}명 모두 가능` : `${out.join(", ")} 불가`}
                   </div>
                 </div>
                 {isConf && confRoom && <Place room={confRoom} />}
                 {!isConf && (
                   <div style={{ display: "flex", flexDirection: "column", paddingBottom: 4 }}>
                     {!me.is_leader && dayRooms.length === 0 && <div style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", fontSize: 15, color: "var(--meta)" }}>빈 방이 없어요</div>}
-                    {listed.map((r) => {
+                    {listed.map((r, i) => {
                       const isOpen = open.has(`${r.id}|${day}`);
                       const can = isOpen || me.is_leader;
                       const on = can && pick?.id === r.id;
                       return (
-                        <Btn
-                          key={r.id}
-                          type="button"
-                          aria-pressed={on}
-                          disabled={!can}
-                          onClick={() => setRoom(r.id)}
-                          style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", gap: 8, textAlign: "left", fontSize: 16, color: isOpen || on ? "var(--ink)" : "var(--faint)", fontWeight: on ? 600 : 400 }}
-                        >
-                          <span className={can ? `knob t ${on ? "sel" : "ups"}` : ""} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
-                          <span style={{ marginRight: "auto", paddingLeft: 8 }}>{r.name}</span>
-                          <span style={{ fontSize: 14 }}>{isOpen ? r.price : "마감"}</span>
-                        </Btn>
+                        <Fragment key={r.id}>
+                          {grouped && (listed[i - 1]?.studio !== r.studio || i === dayRooms.length) && (
+                            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--meta)", padding: i ? "16px 4px 2px" : "4px 4px 2px" }}>{STUDIOS[r.studio].name}</div>
+                          )}
+                          <Btn
+                            type="button"
+                            aria-pressed={on}
+                            aria-label={grouped ? `${r.name} ${isOpen ? r.price : "마감"}` : undefined}
+                            disabled={!can}
+                            onClick={() => setRoom(r.id)}
+                            style={{ height: 54, padding: "0 4px", display: "flex", alignItems: "center", gap: 8, textAlign: "left", fontSize: 16, color: isOpen || on ? "var(--ink)" : "var(--faint)", fontWeight: on ? 600 : 400 }}
+                          >
+                            <span className={can ? `knob t ${on ? "sel" : "ups"}` : ""} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
+                            <span style={{ marginRight: "auto", paddingLeft: 8 }}>{grouped ? r.label : r.name}</span>
+                            <span style={{ fontSize: 14 }}>{isOpen ? r.price : "마감"}</span>
+                          </Btn>
+                        </Fragment>
                       );
                     })}
                   </div>
                 )}
                 {!isConf && pick && (
-                  <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
-                    <Out href={bookUrl(pick, day)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <div data-foot className={grouped ? "fade" : undefined} style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, ...foot }}>
+                    {fade}
+                    <Out href={bookUrl(band, pick, day)} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "center" }}>
                       네이버 예약
                     </Out>
                     {me.is_leader && (
@@ -1514,8 +1685,10 @@ function Schedule({
                     )}
                   </div>
                 )}
+                {grouped && !isConf && !pick && <div style={{ height: "calc(10px + env(safe-area-inset-bottom))", flexShrink: 0 }} />}
                 {isConf && (
-                  <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, paddingTop: 4 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: me.is_leader ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 14, ...foot }}>
+                    {fade}
                     {me.is_leader && (
                       <Btn type="button" onClick={cancel} className="ups press t" style={{ height: 52, borderRadius: 16, fontSize: 15, fontWeight: 500 }}>
                         확정 취소
@@ -1530,14 +1703,14 @@ function Schedule({
             ) : (
               <>
                 <div style={{ fontSize: 13, fontWeight: 600, color: "var(--meta)", padding: "18px 0 2px" }}>합주실</div>
-                {STUDIOS.map((name, i) => (
+                {band.studios.map((i) => (
                   <Row
-                    key={name}
-                    label={name}
+                    key={i}
+                    label={STUDIOS[i].name}
                     on={std[i]}
                     onToggle={() => {
                       const nextStd = std.map((v, j) => (j === i ? !v : v));
-                      if (!nextStd.some(Boolean)) return;
+                      if (!band.studios.some((j) => nextStd[j])) return; // one of the band's studios stays on
                       setStd(nextStd);
                       store.set("ujr.std2", nextStd);
                     }}
