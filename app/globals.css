@@ -310,6 +310,29 @@ button.pressed > .knob,
     opacity: 0.3;
   }
 }
+/* the assistant is writing */
+.typing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+}
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--meta);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.typing i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.typing i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.in::placeholder {
+  color: var(--faint);
+}
 @keyframes settle {
   to {
     opacity: 1;
