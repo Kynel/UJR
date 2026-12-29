@@ -674,6 +674,19 @@ export default function App() {
     setScreen("main");
   };
   const go = (s: typeof screen, icon?: Element | null) => swap(() => setScreen(s), icon);
+  /** The leader, on their own device, hands the band over to another member. True once it is done. */
+  const handOver = async (to: string) => {
+    try {
+      await save(() => api("/api/leader", "POST", { memberId: meId, to }));
+      setBandData((d) => (d ? { ...d, members: d.members.map((x) => ({ ...x, is_leader: x.id === to })) } : d));
+      say("밴드장을 넘겼어요");
+      return true;
+    } catch (e) {
+      say(why(e, "넘기지 못했어요"));
+      load(); // the answer may have been lost on the way back: show who leads now
+      return false;
+    }
+  };
   /** Open a band, straight to its schedule when this device has a profile in it; or go back to the list of bands. */
   const openBand = (id: string | null) => {
     store.set("ujr.band", id);
@@ -725,7 +738,7 @@ export default function App() {
           // Nothing of the band to show yet. Someone choosing a profile sees the band's name and the way back at once, and
           // the profiles join them; a device with a profile here waits for its schedule, and gets the way back if that fails.
           screen === "pick" ? (
-            <Screen key="pick"><Picker band={band} members={null} meId={null} onBack={() => swap(() => openBand(null))} onPick={() => {}} onNew={() => {}} onEdit={() => {}} /></Screen>
+            <Screen key="pick"><Picker band={band} members={null} meId={null} onBack={() => swap(() => openBand(null))} onPick={() => {}} onHand={async () => false} onNew={() => {}} onEdit={() => {}} /></Screen>
           ) : (
             stuck && <Screen key="wait"><Waiting band={band} onBack={() => swap(() => openBand(null))} /></Screen>
           )
@@ -736,6 +749,7 @@ export default function App() {
             meId={meId}
             onBack={() => swap(() => openBand(null))}
             onPick={(id, icon) => swap(() => enter(id), icon)}
+            onHand={handOver}
             onNew={() => go("new")}
             onEdit={(id) => swap(() => {
               setEditId(id);
@@ -746,14 +760,11 @@ export default function App() {
           <Screen key="edit"><NewProfile
             band={band}
             member={data.members.find((m) => m.id === editId)}
-            leader={me?.is_leader ? me : undefined}
             onBack={() => go("pick")}
             onDone={(m) => swap(() => {
-              // a member who was handed the band is now its only leader
-              setBandData((d) => (d ? { ...d, members: d.members.map((x) => (x.id === m.id ? m : m.is_leader && x.is_leader ? { ...x, is_leader: false } : x)) } : d));
+              setBandData((d) => (d ? { ...d, members: d.members.map((x) => (x.id === m.id ? m : x)) } : d));
               setScreen("pick");
             })}
-            reload={load}
             say={say}
           /></Screen>
         ) : view === "new" ? (
@@ -764,7 +775,6 @@ export default function App() {
               setBandData((d) => (d ? { ...d, members: [...d.members.filter((x) => x.id !== m.id), m] } : d));
               enter(m.id);
             })}
-            reload={load}
             say={say}
           /></Screen>
         ) : me ? (
@@ -837,8 +847,20 @@ function Waiting({ band, onBack }: { band: Band; onBack: () => void }) {
 }
 
 /* ---------- 1. profile picker ---------- */
-function Picker({ band, members, meId, onBack, onPick, onNew, onEdit }: { band: Band; members: Member[] | null; meId: string | null; onBack: () => void; onPick: (id: string, icon: Element | null) => void; onNew: () => void; onEdit: (id: string) => void }) {
+function Picker({ band, members, meId, onBack, onPick, onHand, onNew, onEdit }: { band: Band; members: Member[] | null; meId: string | null; onBack: () => void; onPick: (id: string, icon: Element | null) => void; onHand: (to: string) => Promise<boolean>; onNew: () => void; onEdit: (id: string) => void }) {
   const [editing, setEditing] = useState(false);
+  // The band's leader, on their own device, can hand the band over from here: they say so, choose who, and confirm.
+  const canHand = !!members && members.length > 1 && !!members.find((m) => m.id === meId)?.is_leader;
+  const [handing, setHanding] = useState(false);
+  const [to, setTo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const hand = canHand && handing;
+  const heir = hand && members.some((m) => m.id === to && m.id !== meId) ? to : null;
+  const stopHanding = () => {
+    setHanding(false);
+    setTo(null);
+  };
+  const BAR: React.CSSProperties = { height: 52, borderRadius: 16, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center" };
   const [carried] = useState(() => carrying); // a profile icon is on its way here from the schedule
   return (
     <div className="scroll" style={{ flex: 1, overflowY: "auto", padding: "16px 28px 32px", display: "flex", flexDirection: "column", gap: 44 }}>
@@ -849,10 +871,10 @@ function Picker({ band, members, meId, onBack, onPick, onNew, onEdit }: { band: 
       <div className="rise" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.1 }}>{band.name}</div>
-          <div style={{ fontSize: 16, color: "var(--sub)" }}>{editing ? "누구를 수정할까요?" : "누가 들어오나요?"}</div>
+          <div style={{ fontSize: 16, color: "var(--sub)" }}>{hand ? "누구에게 넘길까요?" : editing ? "누구를 수정할까요?" : "누가 들어오나요?"}</div>
         </div>
         {members && members.length > 0 && (
-          <Btn type="button" aria-label="프로필 수정" aria-pressed={editing} onClick={() => setEditing(!editing)} className={`t ${editing ? "sel" : "ups press"}`} style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: editing ? "var(--ink)" : "var(--sub)" }}>
+          <Btn type="button" aria-label="프로필 수정" aria-pressed={editing} inert={hand} onClick={() => setEditing(!editing)} className={`t ${editing ? "sel" : "ups press"}`} style={{ width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: editing ? "var(--ink)" : "var(--sub)", opacity: hand ? 0.35 : 1 }}>
             <Icon name="edit" size={17} />
           </Btn>
         )}
@@ -864,10 +886,13 @@ function Picker({ band, members, meId, onBack, onPick, onNew, onEdit }: { band: 
           <Btn
             key={m.id}
             type="button"
-            onClick={(e) => (editing ? onEdit(m.id) : onPick(m.id, e.currentTarget.querySelector("[data-icon]")))}
-            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}
+            aria-pressed={hand ? heir === m.id : undefined}
+            inert={hand && m.id === meId}
+            onClick={(e) => (hand ? setTo(m.id) : editing ? onEdit(m.id) : onPick(m.id, e.currentTarget.querySelector("[data-icon]")))}
+            className="t"
+            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, opacity: hand && m.id === meId ? 0.35 : 1 }}
           >
-            <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <span className={`knob t ${heir === m.id ? "sel" : "up"}`} style={{ width: 84, height: 84, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <span data-icon="" data-me={m.id === meId ? "" : undefined} style={{ display: "flex" }}>
                 <Icon name={m.icon} size={38} sw={1.4} />
               </span>
@@ -881,25 +906,60 @@ function Picker({ band, members, meId, onBack, onPick, onNew, onEdit }: { band: 
             </span>
           </Btn>
         ))}
-        <Btn type="button" onClick={onNew} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+        <Btn type="button" inert={hand} onClick={onNew} className="t" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, opacity: hand ? 0.35 : 1 }}>
           <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="plus" size={26} />
           </span>
           <span style={{ fontSize: 15, color: "var(--sub)" }}>추가</span>
         </Btn>
       </div>}
+      {canHand && (
+        <div className="rise" style={{ "--i": 2 } as React.CSSProperties}>
+          {hand ? (
+            <div key="go" className="fade" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 14 }}>
+              <Btn type="button" onClick={() => !busy && stopHanding()} className="ups press t" style={{ ...BAR, fontWeight: 500 }}>
+                취소
+              </Btn>
+              <Btn
+                type="button"
+                disabled={!heir || busy}
+                onClick={async () => {
+                  if (!heir || busy) return;
+                  setBusy(true);
+                  if (await onHand(heir)) stopHanding();
+                  setBusy(false);
+                }}
+                className="prim t"
+                style={{ ...BAR, fontWeight: 600 }}
+              >
+                넘기기
+              </Btn>
+            </div>
+          ) : (
+            <Btn
+              key="ask"
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setHanding(true);
+              }}
+              className="ups press t fade"
+              style={{ ...BAR, width: "100%", fontWeight: 500 }}
+            >
+              밴드장 위임
+            </Btn>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 /* ---------- 1-1. new profile ---------- */
-function NewProfile({ band, member, leader, onBack, onDone, reload, say }: { band: Band; member?: Member; leader?: Member; onBack: () => void; onDone: (m: Member) => void; reload: () => void; say: (m: string) => void }) {
+function NewProfile({ band, member, onBack, onDone, say }: { band: Band; member?: Member; onBack: () => void; onDone: (m: Member) => void; say: (m: string) => void }) {
   const [icon, setIcon] = useState(member?.icon ?? "guitar");
   const [name, setName] = useState(member?.name ?? "");
   const [busy, setBusy] = useState(false);
-  // the band's leader, on their own device, can hand the band over to the member being edited
-  const from = member && leader && leader.id !== member.id && !member.is_leader ? leader : null;
-  const [lead, setLead] = useState(false);
   // a new profile's id is made here, once: tapped again after an answer that never came, the server finishes that one profile
   const [id] = useState(() => member?.id ?? globalThis.crypto?.randomUUID?.());
   const submit = async () => {
@@ -907,12 +967,10 @@ function NewProfile({ band, member, leader, onBack, onDone, reload, say }: { ban
     setBusy(true);
     try {
       const m: Member = await save(() => api("/api/members", member ? "PATCH" : "POST", { id, name, icon, band: band.id }));
-      if (from && lead) await save(() => api("/api/leader", "POST", { memberId: from.id, to: m.id }));
-      onDone(from && lead ? { ...m, is_leader: true } : m);
+      onDone(m);
     } catch (e) {
       say(why(e, "저장하지 못했어요"));
       setBusy(false);
-      reload(); // of the two steps (the profile, then the band's leader) one may have been saved
     }
   };
   return (
@@ -954,13 +1012,7 @@ function NewProfile({ band, member, leader, onBack, onDone, reload, say }: { ban
           className="in"
           style={{ height: 58, padding: "0 22px", border: 0, borderRadius: 18, outline: "none", fontSize: 18, fontWeight: 500, color: "var(--ink)" }}
         />
-        {from && (
-          <Btn type="button" aria-pressed={lead} onClick={() => setLead(!lead)} style={{ marginTop: 12, height: 52, flexShrink: 0, padding: "0 18px 0 22px", display: "flex", alignItems: "center", fontSize: 16, textAlign: "left", color: lead ? "var(--ink)" : "var(--sub)", fontWeight: lead ? 600 : 400 }}>
-            <span style={{ marginRight: "auto" }}>밴드장 위임</span>
-            <span className={`knob t ${lead ? "sel" : "ups"}`} style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0 }} />
-          </Btn>
-        )}
-        <Btn type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: from ? 10 : 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
+        <Btn type="button" onClick={submit} disabled={!name.trim() || busy} className="prim t" style={{ marginTop: 22, height: 58, borderRadius: 18, fontSize: 16, fontWeight: 600 }}>
           {member ? "저장" : "만들기"}
         </Btn>
       </div>
