@@ -81,9 +81,10 @@ a {
   background: var(--bg);
   box-shadow: 3px 3px 7px var(--sh-lo), -3px -3px 7px var(--sh-hi), inset 0 0 0 var(--sh-in0), inset 0 0 0 var(--sh-hi0);
 }
+/* a well to type in: a soft hollow with a slightly darker floor (a thin hard edge on the page's own colour read as an outline) */
 .in {
-  background: var(--bg);
-  box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 2px 2px 3px var(--sh-in), inset -2px -2px 3px var(--sh-hi);
+  background: #eae8e4;
+  box-shadow: 0 0 0 var(--sh-lo0), 0 0 0 var(--sh-hi0), inset 3px 3px 7px #c9c6bf, inset -3px -3px 7px var(--sh-hi);
 }
 /* .pressed is put on a button or link while it is being pressed (watchTaps in ui.tsx) */
 .sel,
