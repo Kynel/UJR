@@ -882,7 +882,7 @@ function Picker({ band, members, meId, onBack, onPick, onNew, onEdit }: { band: 
           </Btn>
         ))}
         <Btn type="button" onClick={onNew} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-          <span className="knob in t" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <span className="knob up t" style={{ width: 84, height: 84, borderRadius: "50%", color: "var(--meta)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Icon name="plus" size={26} />
           </span>
           <span style={{ fontSize: 15, color: "var(--sub)" }}>추가</span>
