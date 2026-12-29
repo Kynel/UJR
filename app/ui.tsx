@@ -1099,8 +1099,6 @@ function Schedule({
   const openRooms = (d: string, filtered = true) => rooms.filter((r) => (!filtered || std[r.studio]) && open.has(`${r.id}|${d}`));
   const required = data.members.filter((m) => !optional.includes(m.id));
   const isCand = (d: string) => !conf.has(d) && openRooms(d).length > 0 && required.length > 0 && required.every((m) => avail.get(m.id)?.has(d));
-  // anything but the usual (the band's main studios, everyone needed) leaves the filter button pressed in
-  const filtered = band.studios.some((i) => std[i] !== STUDIOS[i].usual) || required.length < data.members.length;
 
   const months = useMemo(() => {
     const out: [number, number][] = [];
@@ -1575,7 +1573,7 @@ function Schedule({
         <div className="rise" style={{ "--i": 3 } as React.CSSProperties}>
         <div style={{ display: "flex", alignItems: "center", padding: "22px 0 12px 22px" }}>
           <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: -0.1, marginRight: "auto" }}>합주 가능한 날</div>
-          <Btn type="button" aria-label="필터" aria-pressed={filtered} onClick={later(() => setSheet("filter"))} className={`t ${filtered ? "sel" : "ups press"}`} style={{ ...KNOB, marginRight: 20 }}>
+          <Btn type="button" aria-label="필터" onClick={later(() => setSheet("filter"))} className="t ups press" style={{ ...KNOB, marginRight: 20 }}>
             <Icon name="filter" size={18} />
           </Btn>
         </div>
